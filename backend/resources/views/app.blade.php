@@ -4,9 +4,9 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
-        <meta name="app-env" content="{{ app()->environment() }}">
+        <meta name="description" content="BloodCare (DarahSiaga) — Sistem manajemen stok darah, pendonor, dan koordinasi permintaan darah darurat.">
 
-        <title>BloodCare</title>
+        <title>BloodCare — DarahSiaga</title>
 
         @vite(['resources/css/app.css', 'resources/js/app.jsx'])
     </head>

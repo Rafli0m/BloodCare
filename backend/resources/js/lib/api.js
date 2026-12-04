@@ -1,20 +1,35 @@
-export const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
-export const appEnv = document.querySelector('meta[name="app-env"]')?.getAttribute('content') ?? 'production';
-export const isLocalDemoEnv = ['local', 'testing'].includes(appEnv);
+function readCookie(name) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]*)`));
+    return match ? decodeURIComponent(match[1]) : '';
+}
+
+export function getCsrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+}
 
 export function apiRequest(url, options = {}) {
     const method = (options.method ?? 'GET').toUpperCase();
     const headers = {
         Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
         ...options.headers,
     };
 
-    if (method !== 'GET') {
+    if (method !== 'GET' && method !== 'HEAD') {
         headers['Content-Type'] = headers['Content-Type'] ?? 'application/json';
-        headers['X-CSRF-TOKEN'] = csrfToken;
+        const xsrfCookie = readCookie('XSRF-TOKEN');
+        if (xsrfCookie) {
+            headers['X-XSRF-TOKEN'] = xsrfCookie;
+        }
+        const metaToken = getCsrfToken();
+        if (metaToken) {
+            headers['X-CSRF-TOKEN'] = metaToken;
+        }
     }
 
     return fetch(url, {
+        credentials: 'same-origin',
         ...options,
         method,
         headers,
@@ -22,12 +37,46 @@ export function apiRequest(url, options = {}) {
         const payload = await response.json().catch(() => ({}));
 
         if (!response.ok) {
+            if (response.status === 419) {
+                throw new Error('Sesi keamanan telah kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+            }
+            if (response.status === 429) {
+                throw new Error('Terlalu banyak percobaan. Mohon tunggu sebentar sebelum mencoba lagi.');
+            }
+            if (response.status === 401) {
+                throw new Error(payload.message ?? 'Sesi login Anda telah berakhir. Silakan masuk kembali.');
+            }
+            if (response.status >= 500) {
+                throw new Error('Terjadi gangguan pada server. Silakan coba beberapa saat lagi.');
+            }
+
             const firstFieldError = payload.errors ? Object.values(payload.errors)?.[0]?.[0] : null;
-            throw new Error(firstFieldError ?? payload.message ?? 'Terjadi kesalahan pada server.');
+            throw new Error(firstFieldError ?? payload.message ?? 'Permintaan tidak dapat diproses.');
         }
 
         return payload;
     });
+}
+
+export function getPasswordStrength(password = '') {
+    if (!password) {
+        return { score: 0, label: '', barClass: 'bg-zinc-200', textClass: 'text-zinc-500' };
+    }
+
+    let score = 0;
+    if (password.length >= 8) score += 1;
+    if (password.length >= 12) score += 1;
+    if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
+    if (/\d/.test(password)) score += 1;
+    if (/[^A-Za-z0-9]/.test(password)) score += 1;
+
+    if (password.length < 8 || score <= 1) {
+        return { score: 1, label: 'Lemah (minimal 8 karakter)', barClass: 'bg-red-500', textClass: 'text-red-600' };
+    }
+    if (score <= 3) {
+        return { score: 2, label: 'Cukup (tambahkan angka/simbol agar lebih kuat)', barClass: 'bg-amber-500', textClass: 'text-amber-700' };
+    }
+    return { score: 3, label: 'Kuat', barClass: 'bg-emerald-500', textClass: 'text-emerald-700' };
 }
 
 export function notifySuccess(setMessage, text) {

@@ -1014,4 +1014,169 @@ class BloodCareApiTest extends TestCase
             'password' => 'wrong-password',
         ])->assertTooManyRequests();
     }
+
+    public function test_login_page_has_strict_security_headers_and_no_env_leak(): void
+    {
+        $response = $this->get('/login')
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->assertHeader('X-Permitted-Cross-Domain-Policies', 'none')
+            ->assertHeader('Cross-Origin-Opener-Policy', 'same-origin')
+            ->assertDontSee('meta name="app-env"', false)
+            ->assertDontSee('Password default', false);
+
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    public function test_admin_faskes_role_dashboard_does_not_leak_donor_pii(): void
+    {
+        $this->seed();
+
+        $adminFaskes = User::query()->where('email', 'admin.rs@bloodcare.test')->firstOrFail();
+
+        $response = $this->actingAs($adminFaskes)
+            ->getJson('/api/role-dashboard')
+            ->assertOk();
+
+        $this->assertSame([], $response->json('donors'));
+        $this->assertNull($response->json('summary.total_users'));
+        $this->assertNull($response->json('summary.total_donors'));
+    }
+
+    public function test_public_donor_search_cannot_enumerate_unavailable_donors(): void
+    {
+        $this->seed();
+
+        $andi = User::query()->where('email', 'andi@bloodcare.test')->firstOrFail()->pendonor;
+        $andi->update(['status_donor' => 'tidak_layak_sementara']);
+
+        $response = $this->getJson('/api/pendonor/search?status_donor=tidak_layak_sementara')
+            ->assertOk();
+
+        $this->assertTrue(
+            collect($response->json('data'))->every(fn (array $donor) => $donor['status_donor'] === 'tersedia')
+        );
+    }
+
+    public function test_completed_blood_request_cannot_be_reverted_or_double_deducted(): void
+    {
+        $this->seed();
+
+        $adminPmi = User::query()->where('email', 'admin.pmi@bloodcare.test')->firstOrFail();
+        $bloodRequest = PermintaanDarah::query()->where('nama_pasien', 'Pasien Darurat 001')->firstOrFail();
+
+        $this->actingAs($adminPmi)
+            ->patchJson("/api/permintaan-darah/{$bloodRequest->id}/status", [
+                'status' => 'selesai',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'selesai');
+
+        $this->actingAs($adminPmi)
+            ->patchJson("/api/permintaan-darah/{$bloodRequest->id}/status", [
+                'status' => 'diproses',
+            ])
+            ->assertUnprocessable();
+    }
+
+    public function test_authenticated_user_can_change_password_securely(): void
+    {
+        $this->seed();
+
+        $user = User::query()->where('email', 'andi@bloodcare.test')->firstOrFail();
+
+        $this->actingAs($user)
+            ->patchJson('/api/account/password', [
+                'current_password' => 'wrong-pass',
+                'password' => 'NewSecure123!',
+                'password_confirmation' => 'NewSecure123!',
+            ])
+            ->assertUnprocessable();
+
+        $this->actingAs($user)
+            ->patchJson('/api/account/password', [
+                'current_password' => 'password',
+                'password' => 'short',
+                'password_confirmation' => 'short',
+            ])
+            ->assertUnprocessable();
+
+        $this->actingAs($user)
+            ->patchJson('/api/account/password', [
+                'current_password' => 'password',
+                'password' => 'NewSecure123!',
+                'password_confirmation' => 'NewSecure123!',
+            ])
+            ->assertOk();
+
+        $this->assertTrue(Hash::check('NewSecure123!', $user->fresh()->password));
+    }
+
+    public function test_super_admin_cannot_demote_self_and_user_api_hides_password(): void
+    {
+        $this->seed();
+
+        $superAdmin = User::query()->where('email', 'superadmin@bloodcare.test')->firstOrFail();
+        $pendonorRole = Role::query()->where('name', 'pendonor')->firstOrFail();
+
+        $this->actingAs($superAdmin)
+            ->patchJson("/api/users/{$superAdmin->id}", [
+                'name' => $superAdmin->name,
+                'email' => $superAdmin->email,
+                'role_id' => $pendonorRole->id,
+            ])
+            ->assertUnprocessable();
+
+        $created = $this->actingAs($superAdmin)
+            ->postJson('/api/users', [
+                'name' => 'Akun Audit',
+                'email' => 'audit@bloodcare.test',
+                'password' => 'SecurePass99',
+                'role_id' => $pendonorRole->id,
+            ])
+            ->assertCreated();
+
+        $this->assertArrayNotHasKey('password', $created->json('data'));
+        $this->assertArrayNotHasKey('remember_token', $created->json('data'));
+    }
+
+    public function test_registration_enforces_password_length_and_nik_format(): void
+    {
+        $this->seed();
+        $bloodType = GolonganDarah::query()->firstOrFail();
+
+        $this->postJson('/register', [
+            'name' => 'Invalid Donor',
+            'email' => 'invalid@bloodcare.test',
+            'password' => '123456',
+            'password_confirmation' => '123456',
+            'no_hp' => '081234567890',
+            'nik' => '12345',
+            'alamat' => 'Semarang',
+            'tanggal_lahir' => '1995-05-05',
+            'jenis_kelamin' => 'L',
+            'golongan_darah_id' => $bloodType->id,
+            'berat_badan' => 60,
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['password', 'nik']);
+    }
+
+    public function test_admin_pmi_cannot_spoof_other_facility_in_donor_notification(): void
+    {
+        $this->seed();
+
+        $adminPmi = User::query()->where('email', 'admin.pmi@bloodcare.test')->firstOrFail();
+        $rsud = FasilitasKesehatan::query()->where('jenis_faskes', 'rumah_sakit')->firstOrFail();
+        $bloodType = GolonganDarah::query()->firstOrFail();
+
+        $this->actingAs($adminPmi)
+            ->postJson('/api/notifikasi/matching-donors', [
+                'golongan_darah_id' => $bloodType->id,
+                'fasilitas_kesehatan_id' => $rsud->id,
+                'pesan' => 'Test spoof',
+            ])
+            ->assertForbidden();
+    }
 }

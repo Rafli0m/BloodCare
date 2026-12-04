@@ -7,6 +7,7 @@ import {
     donorStatusOptions,
     facilityTypeOptions,
     filterFacilitiesForRole,
+    getPasswordStrength,
     notifyError,
     notifySuccess,
 } from '../../lib/api';
@@ -53,6 +54,14 @@ export function CreateUserForm({ references, facilities = [], refreshRoleData, s
 
     function submit(event) {
         event.preventDefault();
+        if (!/^\d{16}$/.test(form.nik.trim())) {
+            notifyError(setMessage, new Error('NIK harus terdiri dari tepat 16 digit angka.'));
+            return;
+        }
+        if (form.password.length < 8) {
+            notifyError(setMessage, new Error('Kata sandi akun pendonor minimal 8 karakter.'));
+            return;
+        }
         setSubmitting(true);
 
         const payload = {
@@ -84,23 +93,38 @@ export function CreateUserForm({ references, facilities = [], refreshRoleData, s
     }
 
     return (
-        <form onSubmit={submit} className="p-5 bg-white rounded-xl border border-zinc-200 shadow-sm space-y-4 text-left">
-            <h3 className="text-lg font-bold text-zinc-950 flex items-center gap-2">
-                <Users size={20} className="text-red-500" />
-                Tambah User Baru
-            </h3>
+        <form onSubmit={submit} className="p-5 sm:p-6 bg-white rounded-2xl border border-zinc-200/80 shadow-xs space-y-4 text-left">
+            <div className="flex items-center gap-3 border-b border-zinc-100 pb-3.5">
+                <div className="grid size-10 place-items-center rounded-xl bg-rose-50 text-red-600 ring-1 ring-red-100 shrink-0">
+                    <Users size={19} />
+                </div>
+                <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-zinc-950">Tambah User Baru</h3>
+                    <p className="text-xs text-zinc-500">Buat akun baru untuk Super Admin, Admin PMI, Admin Faskes, atau Pendonor.</p>
+                </div>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Nama Lengkap" value={form.name} onChange={(v) => setForm({ ...form, name: v })} required />
                 <Field label="Email" type="email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} required />
-                <Field
-                    label="Password"
-                    type="password"
-                    minLength={6}
-                    placeholder="Minimal 6 karakter"
-                    value={form.password}
-                    onChange={(v) => setForm({ ...form, password: v })}
-                    required
-                />
+                <div>
+                    <Field
+                        label="Kata Sandi"
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={128}
+                        placeholder="Minimal 8 karakter"
+                        value={form.password}
+                        onChange={(v) => setForm({ ...form, password: v })}
+                        required
+                    />
+                    {form.password && (() => {
+                        const s = getPasswordStrength(form.password);
+                        return (
+                            <p className={`mt-1 text-[11px] font-semibold ${s.textClass}`}>Kekuatan: {s.label}</p>
+                        );
+                    })()}
+                </div>
                 <Field label="No HP (Opsional)" placeholder="0812xxxxxxxx" value={form.no_hp} onChange={(v) => setForm({ ...form, no_hp: v })} />
                 <Select
                     label="Role Akses"
@@ -129,7 +153,7 @@ export function CreateUserForm({ references, facilities = [], refreshRoleData, s
             </div>
             <button
                 disabled={submitting}
-                className="w-full inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                className="w-full inline-flex h-11 items-center justify-center rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
             >
                 {submitting ? 'Memproses...' : 'Simpan User'}
             </button>
@@ -151,6 +175,14 @@ export function CreateFacilityForm({ facilityTypes = [], refreshRoleData, setMes
 
     function submit(event) {
         event.preventDefault();
+        if (!/^\d{16}$/.test(form.nik.trim())) {
+            notifyError(setMessage, new Error('NIK harus terdiri dari tepat 16 digit angka.'));
+            return;
+        }
+        if (form.password.length < 8) {
+            notifyError(setMessage, new Error('Kata sandi akun pendonor minimal 8 karakter.'));
+            return;
+        }
         setSubmitting(true);
 
         const payload = {
@@ -180,11 +212,16 @@ export function CreateFacilityForm({ facilityTypes = [], refreshRoleData, setMes
     }
 
     return (
-        <form onSubmit={submit} className="p-5 bg-white rounded-xl border border-zinc-200 shadow-sm space-y-4 text-left">
-            <h3 className="text-lg font-bold text-zinc-950 flex items-center gap-2">
-                <Warehouse size={20} className="text-red-500" />
-                Tambah Faskes Baru
-            </h3>
+        <form onSubmit={submit} className="p-5 sm:p-6 bg-white rounded-2xl border border-zinc-200/80 shadow-xs space-y-4 text-left">
+            <div className="flex items-center gap-3 border-b border-zinc-100 pb-3.5">
+                <div className="grid size-10 place-items-center rounded-xl bg-rose-50 text-red-600 ring-1 ring-red-100 shrink-0">
+                    <Warehouse size={19} />
+                </div>
+                <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-zinc-950">Tambah Faskes Baru</h3>
+                    <p className="text-xs text-zinc-500">Daftarkan PMI, rumah sakit, puskesmas, atau klinik mitra baru.</p>
+                </div>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Nama Fasilitas" value={form.nama_faskes} onChange={(v) => setForm({ ...form, nama_faskes: v })} required />
                 <Select label="Jenis Fasilitas" value={form.jenis_faskes} onChange={(v) => setForm({ ...form, jenis_faskes: v })} options={types} />
@@ -217,7 +254,7 @@ export function CreateFacilityForm({ facilityTypes = [], refreshRoleData, setMes
             />
             <button
                 disabled={submitting}
-                className="w-full inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                className="w-full inline-flex h-11 items-center justify-center rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
             >
                 {submitting ? 'Memproses...' : 'Simpan Faskes'}
             </button>
@@ -278,14 +315,19 @@ export function StockForm({ references, roleData, refreshRoleData, setMessage })
     }
 
     return (
-        <form onSubmit={submit} className="p-5 bg-white rounded-xl border border-zinc-200 shadow-sm space-y-4 text-left">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-lg font-bold text-zinc-950 flex items-center gap-2">
-                    <Droplets size={20} className="text-red-500" />
-                    Perbarui Stok Darah
-                </h3>
+        <form onSubmit={submit} className="p-5 sm:p-6 bg-white rounded-2xl border border-zinc-200/80 shadow-xs space-y-4 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
+                <div className="flex items-center gap-3">
+                    <div className="grid size-10 place-items-center rounded-xl bg-rose-50 text-red-600 ring-1 ring-red-100 shrink-0">
+                        <Droplets size={19} />
+                    </div>
+                    <div>
+                        <h3 className="text-base sm:text-lg font-extrabold text-zinc-950">Perbarui Stok Darah</h3>
+                        <p className="text-xs text-zinc-500">Tambah atau perbarui jumlah kantong darah tersedia di fasilitas.</p>
+                    </div>
+                </div>
                 {availableFacilities.length === 1 && (
-                    <span className="rounded-md bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-700">
+                    <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-bold text-zinc-700 ring-1 ring-zinc-200/70">
                         {availableFacilities[0].nama_faskes}
                     </span>
                 )}
@@ -322,7 +364,7 @@ export function StockForm({ references, roleData, refreshRoleData, setMessage })
             </div>
             <button
                 disabled={submitting}
-                className="w-full inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                className="w-full inline-flex h-11 items-center justify-center rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
             >
                 {submitting ? 'Memproses...' : 'Simpan Stok'}
             </button>
@@ -332,6 +374,7 @@ export function StockForm({ references, roleData, refreshRoleData, setMessage })
 
 export function DonorForm({ references, refreshRoleData, setMessage }) {
     const bloodTypes = references.golongan_darah ?? [];
+    const today = new Date().toISOString().slice(0, 10);
     const [form, setForm] = useState({
         name: '',
         email: '',
@@ -356,6 +399,14 @@ export function DonorForm({ references, refreshRoleData, setMessage }) {
 
     function submit(event) {
         event.preventDefault();
+        if (!/^\d{16}$/.test(form.nik.trim())) {
+            notifyError(setMessage, new Error('NIK harus terdiri dari tepat 16 digit angka.'));
+            return;
+        }
+        if (form.password.length < 8) {
+            notifyError(setMessage, new Error('Kata sandi akun pendonor minimal 8 karakter.'));
+            return;
+        }
         setSubmitting(true);
         apiRequest('/api/pendonor', {
             method: 'POST',
@@ -389,26 +440,50 @@ export function DonorForm({ references, refreshRoleData, setMessage }) {
     }
 
     return (
-        <form onSubmit={submit} className="p-5 bg-white rounded-xl border border-zinc-200 shadow-sm space-y-4 text-left">
-            <h3 className="text-lg font-bold text-zinc-950 flex items-center gap-2">
-                <Users size={20} className="text-red-500" />
-                Daftarkan Pendonor Baru
-            </h3>
+        <form onSubmit={submit} className="p-5 sm:p-6 bg-white rounded-2xl border border-zinc-200/80 shadow-xs space-y-4 text-left">
+            <div className="flex items-center gap-3 border-b border-zinc-100 pb-3.5">
+                <div className="grid size-10 place-items-center rounded-xl bg-rose-50 text-red-600 ring-1 ring-red-100 shrink-0">
+                    <Users size={19} />
+                </div>
+                <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-zinc-950">Daftarkan Pendonor Baru</h3>
+                    <p className="text-xs text-zinc-500">Registrasi akun dan data medis pendonor langsung oleh petugas PMI.</p>
+                </div>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Nama Lengkap" value={form.name} onChange={(v) => setForm({ ...form, name: v })} required />
                 <Field label="Email" type="email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} required />
+                <div>
+                    <Field
+                        label="Kata Sandi Akun Pendonor"
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={128}
+                        placeholder="Minimal 8 karakter"
+                        value={form.password}
+                        onChange={(v) => setForm({ ...form, password: v })}
+                        required
+                    />
+                    {form.password && (() => {
+                        const s = getPasswordStrength(form.password);
+                        return (
+                            <p className={`mt-1 text-[11px] font-semibold ${s.textClass}`}>Kekuatan: {s.label}</p>
+                        );
+                    })()}
+                </div>
+                <Field label="No HP" type="tel" value={form.no_hp} onChange={(v) => setForm({ ...form, no_hp: v })} required />
                 <Field
-                    label="Password Akun Pendonor"
-                    type="password"
-                    minLength={6}
-                    placeholder="Minimal 6 karakter"
-                    value={form.password}
-                    onChange={(v) => setForm({ ...form, password: v })}
+                    label="NIK (16 Digit)"
+                    inputMode="numeric"
+                    maxLength={16}
+                    pattern="\d{16}"
+                    placeholder="16 digit angka NIK"
+                    value={form.nik}
+                    onChange={(v) => setForm({ ...form, nik: v.replace(/\D/g, '').slice(0, 16) })}
                     required
                 />
-                <Field label="No HP" value={form.no_hp} onChange={(v) => setForm({ ...form, no_hp: v })} required />
-                <Field label="NIK" value={form.nik} onChange={(v) => setForm({ ...form, nik: v })} required />
-                <Field label="Tanggal Lahir" type="date" value={form.tanggal_lahir} onChange={(v) => setForm({ ...form, tanggal_lahir: v })} required />
+                <Field label="Tanggal Lahir" type="date" max={today} value={form.tanggal_lahir} onChange={(v) => setForm({ ...form, tanggal_lahir: v })} required />
                 <Select
                     label="Jenis Kelamin"
                     value={form.jenis_kelamin}
@@ -428,6 +503,7 @@ export function DonorForm({ references, refreshRoleData, setMessage }) {
                     label="Berat Badan (kg)"
                     type="number"
                     min="30"
+                    max="300"
                     step="0.1"
                     value={form.berat_badan}
                     onChange={(v) => setForm({ ...form, berat_badan: v })}
@@ -454,7 +530,7 @@ export function DonorForm({ references, refreshRoleData, setMessage }) {
             />
             <button
                 disabled={submitting}
-                className="w-full inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                className="w-full inline-flex h-11 items-center justify-center rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
             >
                 {submitting ? 'Memproses...' : 'Daftarkan Pendonor'}
             </button>
@@ -514,11 +590,16 @@ export function DonationRecordForm({ roleData, refreshRoleData, setMessage }) {
     }
 
     return (
-        <form onSubmit={submit} className="p-5 bg-white rounded-xl border border-zinc-200 shadow-sm space-y-4 text-left">
-            <h3 className="text-lg font-bold text-zinc-950 flex items-center gap-2">
-                <HeartHandshake size={20} className="text-red-500" />
-                Catat Riwayat Donor Darah
-            </h3>
+        <form onSubmit={submit} className="p-5 sm:p-6 bg-white rounded-2xl border border-zinc-200/80 shadow-xs space-y-4 text-left">
+            <div className="flex items-center gap-3 border-b border-zinc-100 pb-3.5">
+                <div className="grid size-10 place-items-center rounded-xl bg-zinc-100 text-zinc-800 ring-1 ring-zinc-200 shrink-0">
+                    <HeartHandshake size={19} />
+                </div>
+                <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-zinc-950">Catat Riwayat Donor Darah</h3>
+                    <p className="text-xs text-zinc-500">Perbarui riwayat donasi dan tanggal donor terakhir pendonor.</p>
+                </div>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
                 <Select
                     label="Pendonor"
@@ -538,15 +619,30 @@ export function DonationRecordForm({ roleData, refreshRoleData, setMessage }) {
                         options={availableFacilities.map((f) => ({ value: f.id, label: f.nama_faskes }))}
                     />
                 ) : (
-                    <Field label="Tanggal Donor" type="date" value={form.tanggal_donor} onChange={(v) => setForm({ ...form, tanggal_donor: v })} required />
+                    <Field
+                        label="Tanggal Donor"
+                        type="date"
+                        max={new Date().toISOString().slice(0, 10)}
+                        value={form.tanggal_donor}
+                        onChange={(v) => setForm({ ...form, tanggal_donor: v })}
+                        required
+                    />
                 )}
                 {availableFacilities.length > 1 && (
-                    <Field label="Tanggal Donor" type="date" value={form.tanggal_donor} onChange={(v) => setForm({ ...form, tanggal_donor: v })} required />
+                    <Field
+                        label="Tanggal Donor"
+                        type="date"
+                        max={new Date().toISOString().slice(0, 10)}
+                        value={form.tanggal_donor}
+                        onChange={(v) => setForm({ ...form, tanggal_donor: v })}
+                        required
+                    />
                 )}
                 <Field
                     label="Jumlah Kantong"
                     type="number"
                     min="1"
+                    max="10"
                     value={form.jumlah_kantong}
                     onChange={(v) => setForm({ ...form, jumlah_kantong: v })}
                     required
@@ -564,7 +660,7 @@ export function DonationRecordForm({ roleData, refreshRoleData, setMessage }) {
             <Field label="Catatan (Opsional)" placeholder="Contoh: Donor rutin PMI" value={form.catatan} onChange={(v) => setForm({ ...form, catatan: v })} />
             <button
                 disabled={submitting || !donors.length}
-                className="w-full inline-flex h-10 items-center justify-center rounded-lg bg-zinc-900 px-4 font-bold text-white shadow-sm hover:bg-zinc-800 transition-colors disabled:opacity-60"
+                className="w-full inline-flex h-11 items-center justify-center rounded-xl bg-zinc-900 px-5 text-sm font-bold text-white shadow-sm hover:bg-zinc-800 transition-all disabled:opacity-60"
             >
                 {submitting ? 'Menyimpan...' : 'Catat Riwayat Donor'}
             </button>
@@ -638,14 +734,19 @@ export function BloodBagForm({ references, roleData, refreshRoleData, setMessage
     }
 
     return (
-        <form onSubmit={submit} className="p-5 bg-white rounded-xl border border-zinc-200 shadow-sm space-y-4 text-left">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-lg font-bold text-zinc-950 flex items-center gap-2">
-                    <Droplets size={20} className="text-red-500" />
-                    Catat Kantong Darah Baru
-                </h3>
+        <form onSubmit={submit} className="p-5 sm:p-6 bg-white rounded-2xl border border-zinc-200/80 shadow-xs space-y-4 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
+                <div className="flex items-center gap-3">
+                    <div className="grid size-10 place-items-center rounded-xl bg-rose-50 text-red-600 ring-1 ring-red-100 shrink-0">
+                        <Droplets size={19} />
+                    </div>
+                    <div>
+                        <h3 className="text-base sm:text-lg font-extrabold text-zinc-950">Catat Kantong Darah Baru</h3>
+                        <p className="text-xs text-zinc-500">Pelacakan kode kantong & kedaluwarsa otomatis (FEFO 35 hari).</p>
+                    </div>
+                </div>
                 {availableFacilities.length === 1 && (
-                    <span className="rounded-md bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-700">
+                    <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-bold text-zinc-700 ring-1 ring-zinc-200/70">
                         {availableFacilities[0].nama_faskes}
                     </span>
                 )}
@@ -672,7 +773,7 @@ export function BloodBagForm({ references, roleData, refreshRoleData, setMessage
                         options={availableFacilities.map((f) => ({ value: f.id, label: f.nama_faskes }))}
                     />
                 )}
-                <Field label="Tanggal Donor" type="date" value={form.tanggal_donor} onChange={handleDonorDateChange} required />
+                <Field label="Tanggal Donor" type="date" max={today} value={form.tanggal_donor} onChange={handleDonorDateChange} required />
                 <Field
                     label="Tanggal Kedaluwarsa"
                     type="date"
@@ -700,7 +801,7 @@ export function BloodBagForm({ references, roleData, refreshRoleData, setMessage
             </div>
             <button
                 disabled={submitting}
-                className="w-full inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                className="w-full inline-flex h-11 items-center justify-center rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
             >
                 {submitting ? 'Memproses...' : 'Simpan Kantong'}
             </button>
@@ -774,11 +875,16 @@ export function BloodRequestForm({ references, roleData, refreshRoleData, setMes
     }
 
     return (
-        <form onSubmit={submit} className="p-5 bg-white rounded-xl border border-zinc-200 shadow-sm space-y-4 text-left">
-            <h3 className="text-lg font-bold text-zinc-950 flex items-center gap-2">
-                <ClipboardList size={20} className="text-red-500" />
-                Buat Permintaan Darah
-            </h3>
+        <form onSubmit={submit} className="p-5 sm:p-6 bg-white rounded-2xl border border-zinc-200/80 shadow-xs space-y-4 text-left">
+            <div className="flex items-center gap-3 border-b border-zinc-100 pb-3.5">
+                <div className="grid size-10 place-items-center rounded-xl bg-rose-50 text-red-600 ring-1 ring-red-100 shrink-0">
+                    <ClipboardList size={19} />
+                </div>
+                <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-zinc-950">Buat Permintaan Darah</h3>
+                    <p className="text-xs text-zinc-500">Permintaan berstatus Gawat Darurat otomatis menyiarkan notifikasi ke pendonor cocok.</p>
+                </div>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
                 {userFacilities.length > 1 && (
                     <Select
@@ -808,6 +914,7 @@ export function BloodRequestForm({ references, roleData, refreshRoleData, setMes
                     label="Jumlah Kantong (ktg)"
                     type="number"
                     min="1"
+                    max="100"
                     value={form.jumlah_kantong}
                     onChange={(v) => setForm({ ...form, jumlah_kantong: v })}
                     required
@@ -826,7 +933,7 @@ export function BloodRequestForm({ references, roleData, refreshRoleData, setMes
             <TextArea label="Catatan Tambahan" value={form.catatan} onChange={(v) => setForm({ ...form, catatan: v })} />
             <button
                 disabled={submitting}
-                className="w-full inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                className="w-full inline-flex h-11 items-center justify-center rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
             >
                 {submitting ? 'Memproses...' : 'Kirim Permintaan'}
             </button>
@@ -839,7 +946,7 @@ export function NotifyDonorForm({ references, roleData, setMessage }) {
     const [form, setForm] = useState({
         golongan_darah_id: bloodTypes[0]?.id ?? '',
         fasilitas_kesehatan_id: roleData.user?.fasilitas_kesehatan?.[0]?.id ?? '',
-        lokasi: 'Semarang',
+        lokasi: '',
         pesan: 'Dibutuhkan pendonor aktif segera untuk membantu pasien darurat.',
     });
     const [submitting, setSubmitting] = useState(false);
@@ -854,6 +961,14 @@ export function NotifyDonorForm({ references, roleData, setMessage }) {
 
     function submit(event) {
         event.preventDefault();
+        if (!/^\d{16}$/.test(form.nik.trim())) {
+            notifyError(setMessage, new Error('NIK harus terdiri dari tepat 16 digit angka.'));
+            return;
+        }
+        if (form.password.length < 8) {
+            notifyError(setMessage, new Error('Kata sandi akun pendonor minimal 8 karakter.'));
+            return;
+        }
         setSubmitting(true);
         apiRequest('/api/notifikasi/matching-donors', {
             method: 'POST',
@@ -872,11 +987,16 @@ export function NotifyDonorForm({ references, roleData, setMessage }) {
     }
 
     return (
-        <form onSubmit={submit} className="p-5 bg-white rounded-xl border border-zinc-200 shadow-sm space-y-4 text-left">
-            <h3 className="text-lg font-bold text-zinc-950 flex items-center gap-2">
-                <BellRing size={20} className="text-red-500" />
-                Siarkan Notifikasi Pendonor Cocok
-            </h3>
+        <form onSubmit={submit} className="p-5 sm:p-6 bg-white rounded-2xl border border-zinc-200/80 shadow-xs space-y-4 text-left">
+            <div className="flex items-center gap-3 border-b border-zinc-100 pb-3.5">
+                <div className="grid size-10 place-items-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-amber-200/70 shrink-0">
+                    <BellRing size={19} />
+                </div>
+                <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-zinc-950">Siarkan Notifikasi Pendonor Cocok</h3>
+                    <p className="text-xs text-zinc-500">Kirim panggilan donor in-app dan email ke pendonor tersedia sesuai golongan darah.</p>
+                </div>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
                 <Select
                     label="Golongan Darah Pasien"
@@ -894,7 +1014,7 @@ export function NotifyDonorForm({ references, roleData, setMessage }) {
             <TextArea label="Pesan Siaran" value={form.pesan} onChange={(v) => setForm({ ...form, pesan: v })} required />
             <button
                 disabled={submitting}
-                className="w-full inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                className="w-full inline-flex h-11 items-center justify-center rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
             >
                 {submitting ? 'Memproses...' : 'Kirim Siaran Notifikasi'}
             </button>

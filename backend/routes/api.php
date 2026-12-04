@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\BloodCareController;
+use App\Http\Controllers\AuthController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/dashboard', [BloodCareController::class, 'dashboard']);
@@ -14,6 +15,8 @@ Route::get('/info-donor', [BloodCareController::class, 'publicDonorInfo']);
 
 Route::middleware(['web', 'auth'])->group(function () {
     Route::get('/role-dashboard', [BloodCareController::class, 'roleDashboard']);
+    Route::patch('/account/password', [AuthController::class, 'changePassword'])
+        ->middleware('throttle:password-change');
 
     Route::post('/permintaan-darah/darurat', [BloodCareController::class, 'storeEmergencyRequest'])
         ->middleware('permission:create_blood_requests');
@@ -91,5 +94,5 @@ Route::middleware(['web', 'auth'])->group(function () {
         ->middleware('permission:process_blood_requests');
 
     Route::post('/notifikasi/matching-donors', [BloodCareController::class, 'notifyMatchingDonors'])
-        ->middleware('permission:send_notifications');
+        ->middleware(['permission:send_notifications', 'throttle:notify-donors']);
 });

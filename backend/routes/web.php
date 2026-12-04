@@ -16,6 +16,10 @@ Route::get('/login', function () {
 })->name('login');
 
 Route::get('/register', function () {
+    if (auth()->check() && auth()->user()->primaryRoleSlug()) {
+        return redirect('/roles/'.auth()->user()->primaryRoleSlug());
+    }
+
     return view('app');
 });
 

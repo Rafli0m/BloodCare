@@ -20,6 +20,16 @@ class User extends Authenticatable implements MustVerifyEmail
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
+    /**
+     * Explicit hidden attributes for defense in depth against serialization leaks.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'password',
+        'remember_token',
+    ];
+
     public const ROLE_SLUGS = [
         'super_admin' => 'super-admin',
         'admin_pmi' => 'admin-pmi',

@@ -6,6 +6,7 @@ import {
     Droplets,
     MapPin,
     Pencil,
+    Phone,
     Plus,
     Save,
     Search,
@@ -14,7 +15,7 @@ import {
     Warehouse,
     X,
 } from 'lucide-react';
-import { Badge, EmptyState, Field, IconActionButton, InlineInput, InlineSelect, Panel, Select } from '../ui/Base';
+import { Badge, ConfirmModal, EmptyState, Field, IconActionButton, InlineInput, InlineSelect, Panel, Select } from '../ui/Base';
 import { PaginationBar, SearchToolbar, SimpleTable } from '../tables/Tables';
 import {
     apiRequest,
@@ -37,27 +38,27 @@ function ReportGroupCard({ title, items = [], labelKey = 'label', valueKey = 'to
     const maxVal = Math.max(...items.map((item) => Number(item[valueKey] ?? 0)), 1);
 
     return (
-        <div className="rounded-xl border border-zinc-200 bg-zinc-50/40 p-4 space-y-3">
-            <h4 className="text-sm font-bold text-zinc-900 border-b border-zinc-200/70 pb-2">{title}</h4>
+        <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/40 p-4 sm:p-5 space-y-3.5 text-left">
+            <h4 className="text-sm font-extrabold text-zinc-900 border-b border-zinc-200/70 pb-2.5">{title}</h4>
             {items.length ? (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                     {items.map((item, idx) => {
                         const rawLabel = item[labelKey] ?? '-';
                         const value = Number(item[valueKey] ?? 0);
                         const pct = Math.max((value / maxVal) * 100, value > 0 ? 8 : 0);
 
                         return (
-                            <div key={`${rawLabel}-${idx}`} className="space-y-1">
+                            <div key={`${rawLabel}-${idx}`} className="space-y-1.5">
                                 <div className="flex items-center justify-between text-xs">
                                     <span className="font-semibold text-zinc-700 capitalize truncate pr-2">
                                         {String(rawLabel).replaceAll('_', ' ')}
                                     </span>
-                                    <span className="font-extrabold text-zinc-950 shrink-0">
+                                    <span className="font-extrabold text-zinc-950 shrink-0 tabular-nums">
                                         {value}
                                         {suffix ? ` ${suffix}` : ''}
                                     </span>
                                 </div>
-                                <div className="h-2.5 rounded-full bg-zinc-200/80 overflow-hidden">
+                                <div className="h-2.5 rounded-full bg-zinc-200/70 overflow-hidden">
                                     <div className={`h-full rounded-full bg-gradient-to-r ${toneClass} transition-all duration-500`} style={{ width: `${pct}%` }} />
                                 </div>
                             </div>
@@ -71,12 +72,16 @@ function ReportGroupCard({ title, items = [], labelKey = 'label', valueKey = 'to
     );
 }
 
-export function UserManagementPanel({ references, facilities = [], roleData, refreshRoleData, setMessage, queryState = {}, onQueryChange = null }) {
+export function UserManagementPanel({ auth, references, facilities = [], roleData, refreshRoleData, setMessage, queryState = {}, onQueryChange = null }) {
     const roles = references.roles ?? [];
+    const currentUserId = auth?.user?.id ?? roleData?.user?.id ?? null;
     const [editingId, setEditingId] = useState(null);
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [deleting, setDeleting] = useState(false);
     const [editForm, setEditForm] = useState({
         name: '',
         email: '',
+        password: '',
         no_hp: '',
         role_id: '',
         fasilitas_kesehatan_id: '',
@@ -90,6 +95,7 @@ export function UserManagementPanel({ references, facilities = [], roleData, ref
         setEditForm({
             name: user.name ?? '',
             email: user.email ?? '',
+            password: '',
             no_hp: user.no_hp ?? '',
             role_id: roleId,
             fasilitas_kesehatan_id: faskesId,
@@ -111,19 +117,29 @@ export function UserManagementPanel({ references, facilities = [], roleData, ref
     }
 
     function saveEdit(id) {
+        if (editForm.password && editForm.password.length < 8) {
+            notifyError(setMessage, new Error('Kata sandi baru minimal harus terdiri dari 8 karakter.'));
+            return;
+        }
+
         const selectedRole = roles.find((r) => String(r.id) === String(editForm.role_id));
         const needsFacility = ['admin_pmi', 'admin_faskes'].includes(selectedRole?.name);
 
+        const payload = {
+            name: editForm.name,
+            email: editForm.email,
+            no_hp: editForm.no_hp || null,
+            role_id: Number(editForm.role_id),
+            fasilitas_kesehatan_id: needsFacility && editForm.fasilitas_kesehatan_id ? Number(editForm.fasilitas_kesehatan_id) : null,
+            jabatan: needsFacility && editForm.jabatan ? editForm.jabatan : null,
+        };
+        if (editForm.password) {
+            payload.password = editForm.password;
+        }
+
         apiRequest(`/api/users/${id}`, {
             method: 'PATCH',
-            body: JSON.stringify({
-                name: editForm.name,
-                email: editForm.email,
-                no_hp: editForm.no_hp || null,
-                role_id: Number(editForm.role_id),
-                fasilitas_kesehatan_id: needsFacility && editForm.fasilitas_kesehatan_id ? Number(editForm.fasilitas_kesehatan_id) : null,
-                jabatan: needsFacility && editForm.jabatan ? editForm.jabatan : null,
-            }),
+            body: JSON.stringify(payload),
         })
             .then(() => {
                 notifySuccess(setMessage, 'User berhasil diperbarui.');
@@ -133,14 +149,17 @@ export function UserManagementPanel({ references, facilities = [], roleData, ref
             .catch((err) => notifyError(setMessage, err));
     }
 
-    function destroy(id) {
-        if (!confirm('Hapus user ini?')) return;
-        apiRequest(`/api/users/${id}`, { method: 'DELETE' })
+    function confirmDestroy() {
+        if (!deleteTarget) return;
+        setDeleting(true);
+        apiRequest(`/api/users/${deleteTarget.id}`, { method: 'DELETE' })
             .then(() => {
                 notifySuccess(setMessage, 'User berhasil dihapus.');
+                setDeleteTarget(null);
                 refreshRoleData();
             })
-            .catch((err) => notifyError(setMessage, err));
+            .catch((err) => notifyError(setMessage, err))
+            .finally(() => setDeleting(false));
     }
 
     return (
@@ -153,6 +172,7 @@ export function UserManagementPanel({ references, facilities = [], roleData, ref
             <SimpleTable
                 columns={['Nama & HP', 'Email', 'Role', 'Mitra Faskes', 'Aksi']}
                 rows={(roleData.users ?? []).map((u) => {
+                    const isSelf = currentUserId !== null && u.id === currentUserId;
                     const isEditing = editingId === u.id;
                     if (isEditing) {
                         const selectedRole = roles.find((r) => String(r.id) === String(editForm.role_id));
@@ -164,7 +184,18 @@ export function UserManagementPanel({ references, facilities = [], roleData, ref
                                 <InlineInput label="Nama" value={editForm.name} onChange={(v) => setEditForm({ ...editForm, name: v })} />
                                 <InlineInput label="No HP" placeholder="No HP" value={editForm.no_hp} onChange={(v) => setEditForm({ ...editForm, no_hp: v })} />
                             </div>,
-                            <InlineInput label="Email" type="email" value={editForm.email} onChange={(v) => setEditForm({ ...editForm, email: v })} />,
+                            <div className="space-y-1.5 min-w-44">
+                                <InlineInput label="Email" type="email" value={editForm.email} onChange={(v) => setEditForm({ ...editForm, email: v })} />
+                                <InlineInput
+                                    label="Kata sandi baru (opsional)"
+                                    type="password"
+                                    autoComplete="new-password"
+                                    minLength={8}
+                                    placeholder="Sandi baru (kosongkan jika tetap)"
+                                    value={editForm.password}
+                                    onChange={(v) => setEditForm({ ...editForm, password: v })}
+                                />
+                            </div>,
                             <InlineSelect
                                 label="Role"
                                 value={editForm.role_id}
@@ -203,7 +234,10 @@ export function UserManagementPanel({ references, facilities = [], roleData, ref
                     }
                     return [
                         <div>
-                            <div className="font-semibold text-zinc-900">{u.name}</div>
+                            <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
+                                <span>{u.name}</span>
+                                {isSelf && <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-200 text-[10px]">Anda</Badge>}
+                            </div>
                             {u.no_hp && <div className="text-xs text-zinc-500">{u.no_hp}</div>}
                         </div>,
                         u.email,
@@ -216,7 +250,12 @@ export function UserManagementPanel({ references, facilities = [], roleData, ref
                             <IconActionButton title="Edit" tone="sky" onClick={() => startEdit(u)}>
                                 <Pencil size={16} />
                             </IconActionButton>
-                            <IconActionButton title="Hapus" tone="red" onClick={() => destroy(u.id)}>
+                            <IconActionButton
+                                title={isSelf ? 'Akun yang sedang dipakai tidak dapat dihapus' : 'Hapus'}
+                                tone="red"
+                                disabled={isSelf}
+                                onClick={() => setDeleteTarget(u)}
+                            >
                                 <Trash2 size={16} />
                             </IconActionButton>
                         </div>,
@@ -227,6 +266,15 @@ export function UserManagementPanel({ references, facilities = [], roleData, ref
                 meta={roleData.pagination?.users}
                 onPageChange={onQueryChange ? (page) => onQueryChange({ users_page: page }) : null}
             />
+            <ConfirmModal
+                open={Boolean(deleteTarget)}
+                title="Hapus Pengguna"
+                message={`Apakah Anda yakin ingin menghapus akun "${deleteTarget?.name}" (${deleteTarget?.email})? Sesi aktif pengguna ini akan langsung dicabut.`}
+                confirmLabel="Ya, Hapus Akun"
+                busy={deleting}
+                onConfirm={confirmDestroy}
+                onCancel={() => setDeleteTarget(null)}
+            />
         </Panel>
     );
 }
@@ -234,6 +282,8 @@ export function UserManagementPanel({ references, facilities = [], roleData, ref
 export function FacilityManagementPanel({ facilities = [], facilityTypes = [], refreshRoleData, setMessage }) {
     const types = facilityTypes.length ? facilityTypes : facilityTypeOptions;
     const [editingId, setEditingId] = useState(null);
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [deleting, setDeleting] = useState(false);
     const [editForm, setEditForm] = useState({
         nama_faskes: '',
         jenis_faskes: '',
@@ -275,14 +325,17 @@ export function FacilityManagementPanel({ facilities = [], facilityTypes = [], r
             .catch((err) => notifyError(setMessage, err));
     }
 
-    function destroy(id) {
-        if (!confirm('Hapus faskes ini?')) return;
-        apiRequest(`/api/fasilitas-kesehatan/${id}`, { method: 'DELETE' })
+    function confirmDestroy() {
+        if (!deleteTarget) return;
+        setDeleting(true);
+        apiRequest(`/api/fasilitas-kesehatan/${deleteTarget.id}`, { method: 'DELETE' })
             .then(() => {
                 notifySuccess(setMessage, 'Mitra fasilitas berhasil dihapus.');
+                setDeleteTarget(null);
                 refreshRoleData();
             })
-            .catch((err) => notifyError(setMessage, err));
+            .catch((err) => notifyError(setMessage, err))
+            .finally(() => setDeleting(false));
     }
 
     return (
@@ -343,12 +396,21 @@ export function FacilityManagementPanel({ facilities = [], facilityTypes = [], r
                             <IconActionButton title="Edit" tone="sky" onClick={() => startEdit(f)}>
                                 <Pencil size={16} />
                             </IconActionButton>
-                            <IconActionButton title="Hapus" tone="red" onClick={() => destroy(f.id)}>
+                            <IconActionButton title="Hapus" tone="red" onClick={() => setDeleteTarget(f)}>
                                 <Trash2 size={16} />
                             </IconActionButton>
                         </div>,
                     ];
                 })}
+            />
+            <ConfirmModal
+                open={Boolean(deleteTarget)}
+                title="Hapus Fasilitas Kesehatan"
+                message={`Hapus fasilitas kesehatan "${deleteTarget?.nama_faskes}"? Fasilitas yang memiliki data operasional tidak dapat dihapus.`}
+                confirmLabel="Ya, Hapus Faskes"
+                busy={deleting}
+                onConfirm={confirmDestroy}
+                onCancel={() => setDeleteTarget(null)}
             />
         </Panel>
     );
@@ -357,6 +419,8 @@ export function FacilityManagementPanel({ facilities = [], facilityTypes = [], r
 export function MasterDataPanel({ bloodTypes = [], refreshRoleData, setMessage }) {
     const [newType, setNewType] = useState({ golongan: 'A', rhesus: '+' });
     const [editingId, setEditingId] = useState(null);
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [deleting, setDeleting] = useState(false);
     const [editForm, setEditForm] = useState({ golongan: 'A', rhesus: '+' });
     const [submitting, setSubmitting] = useState(false);
 
@@ -393,23 +457,31 @@ export function MasterDataPanel({ bloodTypes = [], refreshRoleData, setMessage }
             .catch((err) => notifyError(setMessage, err));
     }
 
-    function destroy(id) {
-        if (!confirm('Hapus master golongan darah ini?')) return;
-        apiRequest(`/api/golongan-darah/${id}`, { method: 'DELETE' })
+    function confirmDestroy() {
+        if (!deleteTarget) return;
+        setDeleting(true);
+        apiRequest(`/api/golongan-darah/${deleteTarget.id}`, { method: 'DELETE' })
             .then(() => {
                 notifySuccess(setMessage, 'Golongan darah berhasil dihapus.');
+                setDeleteTarget(null);
                 refreshRoleData();
             })
-            .catch((err) => notifyError(setMessage, err));
+            .catch((err) => notifyError(setMessage, err))
+            .finally(() => setDeleting(false));
     }
 
     return (
         <div className="space-y-6">
-            <form onSubmit={createBloodType} className="p-5 bg-white rounded-xl border border-zinc-200 shadow-sm space-y-4 text-left">
-                <h3 className="text-lg font-bold text-zinc-950 flex items-center gap-2">
-                    <Plus size={20} className="text-red-500" />
-                    Tambah Master Golongan Darah
-                </h3>
+            <form onSubmit={createBloodType} className="p-5 sm:p-6 bg-white rounded-2xl border border-zinc-200/80 shadow-xs space-y-4 text-left">
+                <div className="flex items-center gap-3 border-b border-zinc-100 pb-3.5">
+                    <div className="grid size-10 place-items-center rounded-xl bg-rose-50 text-red-600 ring-1 ring-red-100 shrink-0">
+                        <Plus size={19} />
+                    </div>
+                    <div>
+                        <h3 className="text-base sm:text-lg font-extrabold text-zinc-950">Tambah Master Golongan Darah</h3>
+                        <p className="text-xs text-zinc-500">Tambahkan kombinasi golongan dan rhesus jika belum tersedia.</p>
+                    </div>
+                </div>
                 <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
                     <Select
                         label="Golongan"
@@ -428,7 +500,7 @@ export function MasterDataPanel({ bloodTypes = [], refreshRoleData, setMessage }
                     />
                     <button
                         disabled={submitting}
-                        className="h-10 self-end rounded-lg bg-red-600 px-5 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                        className="h-10 self-end rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
                     >
                         {submitting ? 'Menyimpan...' : 'Tambah'}
                     </button>
@@ -478,7 +550,7 @@ export function MasterDataPanel({ bloodTypes = [], refreshRoleData, setMessage }
                                 <IconActionButton title="Edit" tone="sky" onClick={() => startEdit(type)}>
                                     <Pencil size={16} />
                                 </IconActionButton>
-                                <IconActionButton title="Hapus" tone="red" onClick={() => destroy(type.id)}>
+                                <IconActionButton title="Hapus" tone="red" onClick={() => setDeleteTarget(type)}>
                                     <Trash2 size={16} />
                                 </IconActionButton>
                             </div>,
@@ -486,6 +558,15 @@ export function MasterDataPanel({ bloodTypes = [], refreshRoleData, setMessage }
                     })}
                 />
             </Panel>
+            <ConfirmModal
+                open={Boolean(deleteTarget)}
+                title="Hapus Golongan Darah"
+                message={`Hapus master golongan darah "${deleteTarget?.label ?? `${deleteTarget?.golongan ?? ''}${deleteTarget?.rhesus ?? ''}`}"?`}
+                confirmLabel="Ya, Hapus"
+                busy={deleting}
+                onConfirm={confirmDestroy}
+                onCancel={() => setDeleteTarget(null)}
+            />
         </div>
     );
 }
@@ -564,6 +645,8 @@ export function ActivityLogPanel({ logs = [], pagination = null, queryState = {}
 
 export function StockManagementPanel({ roleData, refreshRoleData, setMessage, queryState = {}, onQueryChange = null }) {
     const [editingId, setEditingId] = useState(null);
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [deleting, setDeleting] = useState(false);
     const [editForm, setEditForm] = useState({ jumlah_kantong: '', lokasi_penyimpanan: '' });
 
     function startEdit(stok) {
@@ -589,14 +672,17 @@ export function StockManagementPanel({ roleData, refreshRoleData, setMessage, qu
             .catch((err) => notifyError(setMessage, err));
     }
 
-    function destroy(id) {
-        if (!confirm('Hapus data stok golongan darah ini?')) return;
-        apiRequest(`/api/stok-darah/${id}`, { method: 'DELETE' })
+    function confirmDestroy() {
+        if (!deleteTarget) return;
+        setDeleting(true);
+        apiRequest(`/api/stok-darah/${deleteTarget.id}`, { method: 'DELETE' })
             .then(() => {
                 notifySuccess(setMessage, 'Stok darah berhasil dihapus.');
+                setDeleteTarget(null);
                 refreshRoleData();
             })
-            .catch((err) => notifyError(setMessage, err));
+            .catch((err) => notifyError(setMessage, err))
+            .finally(() => setDeleting(false));
     }
 
     return (
@@ -647,7 +733,7 @@ export function StockManagementPanel({ roleData, refreshRoleData, setMessage, qu
                             <IconActionButton title="Edit" tone="sky" onClick={() => startEdit(s)}>
                                 <Pencil size={16} />
                             </IconActionButton>
-                            <IconActionButton title="Hapus" tone="red" onClick={() => destroy(s.id)}>
+                            <IconActionButton title="Hapus" tone="red" onClick={() => setDeleteTarget(s)}>
                                 <Trash2 size={16} />
                             </IconActionButton>
                         </div>,
@@ -658,6 +744,15 @@ export function StockManagementPanel({ roleData, refreshRoleData, setMessage, qu
                 meta={roleData.pagination?.stocks}
                 onPageChange={onQueryChange ? (page) => onQueryChange({ stocks_page: page }) : null}
             />
+            <ConfirmModal
+                open={Boolean(deleteTarget)}
+                title="Hapus Data Stok Darah"
+                message={`Hapus catatan stok golongan ${deleteTarget?.golongan ?? ''} di ${deleteTarget?.faskes?.nama_faskes ?? 'fasilitas ini'}?`}
+                confirmLabel="Ya, Hapus Stok"
+                busy={deleting}
+                onConfirm={confirmDestroy}
+                onCancel={() => setDeleteTarget(null)}
+            />
         </Panel>
     );
 }
@@ -665,6 +760,8 @@ export function StockManagementPanel({ roleData, refreshRoleData, setMessage, qu
 export function BloodBagManagementPanel({ references, roleData, refreshRoleData, setMessage, queryState = {}, onQueryChange = null }) {
     const bloodTypes = references.golongan_darah ?? [];
     const [editingId, setEditingId] = useState(null);
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [deleting, setDeleting] = useState(false);
     const [editForm, setEditForm] = useState({
         kode_kantong: '',
         fasilitas_kesehatan_id: '',
@@ -706,14 +803,17 @@ export function BloodBagManagementPanel({ references, roleData, refreshRoleData,
             .catch((err) => notifyError(setMessage, err));
     }
 
-    function destroy(id) {
-        if (!confirm('Hapus catatan kantong darah ini?')) return;
-        apiRequest(`/api/kantong-darah/${id}`, { method: 'DELETE' })
+    function confirmDestroy() {
+        if (!deleteTarget) return;
+        setDeleting(true);
+        apiRequest(`/api/kantong-darah/${deleteTarget.id}`, { method: 'DELETE' })
             .then(() => {
                 notifySuccess(setMessage, 'Catatan kantong berhasil dihapus.');
+                setDeleteTarget(null);
                 refreshRoleData();
             })
-            .catch((err) => notifyError(setMessage, err));
+            .catch((err) => notifyError(setMessage, err))
+            .finally(() => setDeleting(false));
     }
 
     return (
@@ -779,7 +879,7 @@ export function BloodBagManagementPanel({ references, roleData, refreshRoleData,
                             <IconActionButton title="Edit" tone="sky" onClick={() => startEdit(bag)}>
                                 <Pencil size={16} />
                             </IconActionButton>
-                            <IconActionButton title="Hapus" tone="red" onClick={() => destroy(bag.id)}>
+                            <IconActionButton title="Hapus" tone="red" onClick={() => setDeleteTarget(bag)}>
                                 <Trash2 size={16} />
                             </IconActionButton>
                         </div>,
@@ -789,6 +889,15 @@ export function BloodBagManagementPanel({ references, roleData, refreshRoleData,
             <PaginationBar
                 meta={roleData.pagination?.blood_bags}
                 onPageChange={onQueryChange ? (page) => onQueryChange({ blood_bags_page: page }) : null}
+            />
+            <ConfirmModal
+                open={Boolean(deleteTarget)}
+                title="Hapus Catatan Kantong Darah"
+                message={`Hapus kantong darah "${deleteTarget?.kode_kantong}"? Jumlah stok akan otomatis disesuaikan jika statusnya masih tersedia.`}
+                confirmLabel="Ya, Hapus Kantong"
+                busy={deleting}
+                onConfirm={confirmDestroy}
+                onCancel={() => setDeleteTarget(null)}
             />
         </Panel>
     );
@@ -890,7 +999,13 @@ export function DonorManagementPanel({ references, roleData, refreshRoleData, se
                                 </div>
                             </div>,
                             <div className="space-y-1.5 min-w-44">
-                                <InlineInput label="NIK" value={editForm.nik} onChange={(v) => setEditForm({ ...editForm, nik: v })} />
+                                <InlineInput
+                                    label="NIK"
+                                    inputMode="numeric"
+                                    maxLength={16}
+                                    value={editForm.nik}
+                                    onChange={(v) => setEditForm({ ...editForm, nik: v.replace(/\D/g, '').slice(0, 16) })}
+                                />
                                 <InlineInput label="Alamat" value={editForm.alamat} onChange={(v) => setEditForm({ ...editForm, alamat: v })} />
                                 <InlineInput
                                     label="Riwayat Penyakit"
@@ -902,6 +1017,7 @@ export function DonorManagementPanel({ references, roleData, refreshRoleData, se
                             <InlineInput
                                 label="Tanggal Lahir"
                                 type="date"
+                                max={new Date().toISOString().slice(0, 10)}
                                 value={editForm.tanggal_lahir}
                                 onChange={(v) => setEditForm({ ...editForm, tanggal_lahir: v })}
                             />,
@@ -1094,6 +1210,8 @@ export function PmiReportsPanel({ reports = {} }) {
 export function FaskesRequestHistoryPanel({ references, roleData, refreshRoleData, setMessage, queryState = {}, onQueryChange = null }) {
     const bloodTypes = references.golongan_darah ?? [];
     const [editingId, setEditingId] = useState(null);
+    const [cancelTarget, setCancelTarget] = useState(null);
+    const [cancelling, setCancelling] = useState(false);
     const [editForm, setEditForm] = useState({
         fasilitas_kesehatan_id: '',
         nama_pasien: '',
@@ -1143,17 +1261,20 @@ export function FaskesRequestHistoryPanel({ references, roleData, refreshRoleDat
             .catch((err) => notifyError(setMessage, err));
     }
 
-    function cancelRequest(id) {
-        if (!confirm('Batalkan permintaan darah yang masih menunggu ini?')) return;
-        apiRequest(`/api/permintaan-darah/${id}/cancel`, {
+    function confirmCancelRequest() {
+        if (!cancelTarget) return;
+        setCancelling(true);
+        apiRequest(`/api/permintaan-darah/${cancelTarget.id}/cancel`, {
             method: 'PATCH',
             body: JSON.stringify({ catatan: 'Dibatalkan oleh admin faskes.' }),
         })
             .then(() => {
                 notifySuccess(setMessage, 'Permintaan darah berhasil dibatalkan.');
+                setCancelTarget(null);
                 refreshRoleData();
             })
-            .catch((err) => notifyError(setMessage, err));
+            .catch((err) => notifyError(setMessage, err))
+            .finally(() => setCancelling(false));
     }
 
     return (
@@ -1244,7 +1365,7 @@ export function FaskesRequestHistoryPanel({ references, roleData, refreshRoleDat
                                 </IconActionButton>
                                 <button
                                     type="button"
-                                    onClick={() => cancelRequest(req.id)}
+                                    onClick={() => setCancelTarget(req)}
                                     className="px-2.5 py-1 rounded bg-red-100 text-red-700 border border-red-200 font-bold text-xs hover:bg-red-200 transition-colors"
                                 >
                                     Batal
@@ -1259,6 +1380,16 @@ export function FaskesRequestHistoryPanel({ references, roleData, refreshRoleDat
             <PaginationBar
                 meta={roleData.pagination?.requests}
                 onPageChange={onQueryChange ? (page) => onQueryChange({ requests_page: page }) : null}
+            />
+            <ConfirmModal
+                open={Boolean(cancelTarget)}
+                title="Batalkan Permintaan Darah"
+                message={`Batalkan permintaan darah untuk pasien "${cancelTarget?.nama_pasien}" (${cancelTarget?.golongan} • ${cancelTarget?.jumlah_kantong} kantong)?`}
+                confirmLabel="Ya, Batalkan"
+                tone="amber"
+                busy={cancelling}
+                onConfirm={confirmCancelRequest}
+                onCancel={() => setCancelTarget(null)}
             />
         </Panel>
     );
@@ -1306,7 +1437,7 @@ export function FaskesReportsPanel({ reports = {} }) {
 }
 
 export function DonorSearchPanel() {
-    const [query, setQuery] = useState({ golongan: '', rhesus: '', lokasi: 'Semarang' });
+    const [query, setQuery] = useState({ golongan: '', rhesus: '', lokasi: '' });
     const [results, setResults] = useState([]);
     const [searched, setSearched] = useState(false);
     const [searching, setSearching] = useState(false);
@@ -1331,7 +1462,11 @@ export function DonorSearchPanel() {
     }
 
     return (
-        <Panel title="Cari Pendonor Cocok" icon={Users}>
+        <Panel
+            title="Cari Pendonor Cocok"
+            subtitle="Temukan pendonor aktif sesuai golongan darah dan wilayah tanpa menampilkan kontak pribadi."
+            icon={Users}
+        >
             <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[1fr_1fr_1.4fr_auto] text-left">
                 <Select
                     label="Golongan"
@@ -1353,25 +1488,31 @@ export function DonorSearchPanel() {
                 <button
                     type="submit"
                     disabled={searching}
-                    className="inline-flex h-10 self-end items-center justify-center gap-2 rounded-lg bg-red-600 px-5 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                    className="inline-flex h-10 self-end items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
                 >
-                    <Search size={16} />
+                    <Search size={15} />
                     {searching ? 'Mencari...' : 'Cari'}
                 </button>
             </form>
-            {error && <div className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</div>}
-            <div className="mt-4 divide-y divide-zinc-100 text-left">
+            {error && <div className="mt-3 rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-700 border border-red-200">{error}</div>}
+            <div className="mt-5 space-y-2.5 text-left">
                 {results.length ? (
                     results.map((donor) => (
-                        <div key={donor.id} className="flex items-center justify-between gap-4 py-3">
-                            <div className="min-w-0">
-                                <div className="font-semibold text-zinc-950">{donor.nama}</div>
-                                <div className="mt-0.5 text-sm text-zinc-500">
-                                    Golongan <strong className="text-red-700">{donor.golongan}</strong> • {donor.kota ?? '-'} • {donor.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'}
+                        <div
+                            key={donor.id}
+                            className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200/80 bg-zinc-50/40 p-3.5 hover:border-red-200 hover:bg-rose-50/20 transition-all"
+                        >
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="grid size-11 place-items-center rounded-xl bg-gradient-to-br from-rose-50 to-red-100/80 text-sm font-black text-red-700 ring-1 ring-red-200/70 shrink-0">
+                                    {donor.golongan}
                                 </div>
-                                {donor.tanggal_donor_terakhir && (
-                                    <div className="text-xs text-zinc-400 mt-0.5">Donor terakhir: {formatDate(donor.tanggal_donor_terakhir)}</div>
-                                )}
+                                <div className="min-w-0">
+                                    <div className="font-bold text-zinc-950 truncate">{donor.nama}</div>
+                                    <div className="mt-0.5 text-xs text-zinc-500">
+                                        {donor.kota ?? '-'} • {donor.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'}
+                                        {donor.tanggal_donor_terakhir ? ` • Donor terakhir ${formatDate(donor.tanggal_donor_terakhir)}` : ''}
+                                    </div>
+                                </div>
                             </div>
                             <Badge className={donorStatusStyle[donor.status_donor] ?? 'bg-zinc-100 text-zinc-700 ring-zinc-200'}>
                                 {formatDonorStatus(donor.status_donor)}
@@ -1379,9 +1520,13 @@ export function DonorSearchPanel() {
                         </div>
                     ))
                 ) : (
-                    <div className="py-6 text-center text-sm text-zinc-500">
-                        {searched ? 'Tidak ditemukan pendonor yang cocok dengan kriteria tersebut.' : 'Klik Cari untuk menampilkan pendonor aktif yang sesuai.'}
-                    </div>
+                    <EmptyState
+                        message={
+                            searched
+                                ? 'Tidak ditemukan pendonor yang cocok dengan kriteria tersebut.'
+                                : 'Klik tombol Cari untuk menampilkan daftar pendonor aktif.'
+                        }
+                    />
                 )}
             </div>
         </Panel>
@@ -1441,7 +1586,11 @@ export function StockSearchPanel() {
     }
 
     return (
-        <Panel title="Cari Stok Darah Faskes Terdekat" icon={Warehouse}>
+        <Panel
+            title="Cari Stok Darah Faskes Terdekat"
+            subtitle="Filter ketersediaan stok menurut golongan darah, jumlah kantong, dan jarak lokasi."
+            icon={Warehouse}
+        >
             <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] text-left">
                 <Select
                     label="Golongan"
@@ -1469,55 +1618,75 @@ export function StockSearchPanel() {
                 <button
                     type="submit"
                     disabled={searching}
-                    className="inline-flex h-10 self-end items-center justify-center gap-2 rounded-lg bg-red-600 px-5 font-bold text-white shadow-sm hover:bg-red-700 transition-colors disabled:opacity-70"
+                    className="inline-flex h-10 self-end items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 text-sm font-bold text-white shadow-sm shadow-red-600/20 hover:from-red-700 hover:to-rose-700 transition-all disabled:opacity-70"
                 >
-                    <Search size={16} />
+                    <Search size={15} />
                     {searching ? 'Mencari...' : 'Cari'}
                 </button>
             </form>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
                 <button
                     type="button"
                     onClick={useCurrentLocation}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-1.5 font-semibold text-zinc-700 hover:bg-zinc-100 transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 font-bold text-zinc-700 hover:border-red-200 hover:bg-rose-50/40 hover:text-red-700 transition-all"
                 >
                     <MapPin size={14} className="text-red-500" />
                     Urutkan dari lokasi saya
                 </button>
                 {query.latitude && query.longitude && (
-                    <span>
-                        Koordinat aktif: {query.latitude}, {query.longitude}
+                    <span className="rounded-full bg-teal-50 px-3 py-1 font-bold text-teal-700 ring-1 ring-teal-200/70 tabular-nums">
+                        GPS aktif: {query.latitude}, {query.longitude}
                     </span>
                 )}
             </div>
-            {error && <div className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</div>}
-            <div className="mt-4 divide-y divide-zinc-100">
+            {error && <div className="mt-3 rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-700 border border-red-200">{error}</div>}
+            <div className="mt-5 space-y-2.5">
                 {results.length ? (
                     results.map((stock) => (
-                        <div key={`${stock.id}-${stock.golongan}`} className="flex items-center justify-between gap-4 py-3 text-left">
-                            <div className="min-w-0">
-                                <div className="flex items-center gap-2 font-semibold text-zinc-950">
-                                    <MapPin size={16} className="shrink-0 text-teal-600" />
-                                    <span className="truncate">{stock.faskes?.nama_faskes ?? stock.faskes}</span>
-                                    {stock.jarak_km !== null && stock.jarak_km !== undefined && (
-                                        <span className="rounded bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-700">{stock.jarak_km} km</span>
+                        <div
+                            key={`${stock.id}-${stock.golongan}`}
+                            className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200/80 bg-zinc-50/40 p-4 hover:border-red-200 hover:bg-rose-50/20 transition-all text-left"
+                        >
+                            <div className="flex items-start gap-3 min-w-0">
+                                <div className="grid size-11 place-items-center rounded-xl bg-gradient-to-br from-rose-50 to-red-100/80 text-sm font-black text-red-700 ring-1 ring-red-200/70 shrink-0">
+                                    {stock.golongan}
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2 font-bold text-zinc-950">
+                                        <span className="truncate">{stock.faskes?.nama_faskes ?? stock.faskes}</span>
+                                        {stock.jarak_km !== null && stock.jarak_km !== undefined && (
+                                            <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-extrabold text-teal-700 ring-1 ring-teal-200/70 tabular-nums">
+                                                {stock.jarak_km} km
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="mt-0.5 text-xs text-zinc-500">
+                                        {stock.faskes?.alamat ?? ''} {stock.lokasi_penyimpanan ? `• ${stock.lokasi_penyimpanan}` : ''}
+                                    </div>
+                                    {stock.faskes?.no_telepon && (
+                                        <a
+                                            href={`tel:${stock.faskes.no_telepon.replace(/[^0-9+]/g, '')}`}
+                                            className="inline-flex items-center gap-1 text-xs text-zinc-700 hover:text-red-600 font-bold mt-1"
+                                        >
+                                            <Phone size={11} /> {stock.faskes.no_telepon}
+                                        </a>
                                     )}
                                 </div>
-                                <div className="mt-1 text-xs text-zinc-500">
-                                    {stock.faskes?.alamat ?? ''} {stock.lokasi_penyimpanan ? `• ${stock.lokasi_penyimpanan}` : ''}
-                                </div>
-                                {stock.faskes?.no_telepon && <div className="text-xs text-zinc-600 font-medium mt-0.5">Telp: {stock.faskes.no_telepon}</div>}
                             </div>
                             <div className="text-right shrink-0">
-                                <div className="font-bold text-red-700">{stock.golongan}</div>
-                                <div className="text-sm text-zinc-600 font-semibold">{stock.jumlah_kantong} kantong</div>
+                                <div className="text-xl font-black text-zinc-950 tabular-nums">{stock.jumlah_kantong}</div>
+                                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">kantong</div>
                             </div>
                         </div>
                     ))
                 ) : (
-                    <div className="py-6 text-center text-sm text-zinc-500">
-                        {searched ? 'Tidak ada fasilitas dengan stok memenuhi kriteria tersebut.' : 'Gunakan pencarian di atas untuk melihat stok darah tersedia.'}
-                    </div>
+                    <EmptyState
+                        message={
+                            searched
+                                ? 'Tidak ada fasilitas dengan stok memenuhi kriteria tersebut.'
+                                : 'Gunakan pencarian di atas untuk melihat stok darah tersedia.'
+                        }
+                    />
                 )}
             </div>
         </Panel>

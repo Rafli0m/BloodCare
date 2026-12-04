@@ -8,11 +8,67 @@
 @theme {
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
+    --animate-fade-up: fade-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+    --animate-modal-in: modal-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+    --animate-float: float-slow 5s ease-in-out infinite;
+    --animate-pulse-soft: pulse-soft 2.6s ease-in-out infinite;
+}
+
+@keyframes fade-up {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes modal-in {
+    from {
+        opacity: 0;
+        transform: scale(0.96) translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes float-slow {
+    0%,
+    100% {
+        transform: translateY(0px);
+    }
+    50% {
+        transform: translateY(-7px);
+    }
+}
+
+@keyframes pulse-soft {
+    0%,
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.65;
+        transform: scale(0.95);
+    }
 }
 
 @layer base {
+    html {
+        scroll-behavior: smooth;
+    }
+
     body {
-        @apply bg-stone-50 text-zinc-950 antialiased;
+        @apply bg-[#F8F7F6] text-zinc-900 antialiased selection:bg-red-600 selection:text-white;
+        background-image:
+            radial-gradient(at 0% 0%, rgba(239, 68, 68, 0.05) 0px, transparent 48%),
+            radial-gradient(at 100% 0%, rgba(244, 63, 94, 0.04) 0px, transparent 42%);
+        background-attachment: fixed;
     }
 
     button,
@@ -21,4 +77,47 @@
     textarea {
         font: inherit;
     }
+
+    button:not(:disabled),
+    a[href] {
+        cursor: pointer;
+    }
+}
+
+.bg-auth-mesh {
+    background-color: #f8f7f6;
+    background-image:
+        radial-gradient(at 15% 15%, rgba(220, 38, 38, 0.09) 0px, transparent 50%),
+        radial-gradient(at 85% 85%, rgba(244, 63, 94, 0.08) 0px, transparent 50%),
+        radial-gradient(at 85% 15%, rgba(251, 146, 60, 0.06) 0px, transparent 45%);
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgba(161, 161, 170, 0.35);
+    border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(113, 113, 122, 0.55);
 }

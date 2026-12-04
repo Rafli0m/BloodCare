@@ -21,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class BloodCareController extends Controller
@@ -108,10 +109,11 @@ class BloodCareController extends Controller
         }
         $stockSummaryQuery = $stockQuery->clone();
         if ($search = trim((string) $request->query('stocks_search', ''))) {
-            $stockQuery->where(function ($q) use ($search) {
-                $q->where('lokasi_penyimpanan', 'like', "%{$search}%")
-                    ->orWhereHas('fasilitasKesehatan', fn ($fq) => $fq->where('nama_faskes', 'like', "%{$search}%"))
-                    ->orWhereHas('golonganDarah', fn ($gq) => $gq->where('golongan', 'like', "%{$search}%"));
+            $escaped = $this->escapeLike($search);
+            $stockQuery->where(function ($q) use ($escaped) {
+                $q->where('lokasi_penyimpanan', 'like', "%{$escaped}%")
+                    ->orWhereHas('fasilitasKesehatan', fn ($fq) => $fq->where('nama_faskes', 'like', "%{$escaped}%"))
+                    ->orWhereHas('golonganDarah', fn ($gq) => $gq->where('golongan', 'like', "%{$escaped}%"));
             });
         }
 
@@ -125,25 +127,28 @@ class BloodCareController extends Controller
         }
         $requestSummaryQuery = $requestQuery->clone();
         if ($search = trim((string) $request->query('requests_search', ''))) {
-            $requestQuery->where(function ($q) use ($search) {
-                $q->where('nama_pasien', 'like', "%{$search}%")
-                    ->orWhere('nomor_rekam_medis', 'like', "%{$search}%")
-                    ->orWhere('diagnosa', 'like', "%{$search}%")
-                    ->orWhereHas('fasilitasKesehatan', fn ($fq) => $fq->where('nama_faskes', 'like', "%{$search}%"));
+            $escaped = $this->escapeLike($search);
+            $requestQuery->where(function ($q) use ($escaped) {
+                $q->where('nama_pasien', 'like', "%{$escaped}%")
+                    ->orWhere('nomor_rekam_medis', 'like', "%{$escaped}%")
+                    ->orWhere('diagnosa', 'like', "%{$escaped}%")
+                    ->orWhereHas('fasilitasKesehatan', fn ($fq) => $fq->where('nama_faskes', 'like', "%{$escaped}%"));
             });
         }
 
+        $canManageDonors = $isSuperAdmin || $user->hasPermission('manage_donors');
         $donorQuery = Pendonor::query()->with(['user', 'golonganDarah'])->latest();
-        if (! $isSuperAdmin && ! $user->hasPermission('manage_donors') && ! $user->hasPermission('search_donors')) {
+        if (! $canManageDonors) {
             $user->pendonor
                 ? $donorQuery->where('user_id', $user->id)
                 : $donorQuery->whereRaw('1 = 0');
         }
         if ($search = trim((string) $request->query('donors_search', ''))) {
-            $donorQuery->where(function ($q) use ($search) {
-                $q->where('nik', 'like', "%{$search}%")
-                    ->orWhere('alamat', 'like', "%{$search}%")
-                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
+            $escaped = $this->escapeLike($search);
+            $donorQuery->where(function ($q) use ($escaped) {
+                $q->where('nik', 'like', "%{$escaped}%")
+                    ->orWhere('alamat', 'like', "%{$escaped}%")
+                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$escaped}%")->orWhere('email', 'like', "%{$escaped}%"));
             });
         }
 
@@ -159,9 +164,10 @@ class BloodCareController extends Controller
         }
         $bloodBagSummaryQuery = $bloodBagQuery->clone();
         if ($search = trim((string) $request->query('blood_bags_search', ''))) {
-            $bloodBagQuery->where(function ($q) use ($search) {
-                $q->where('kode_kantong', 'like', "%{$search}%")
-                    ->orWhere('lokasi_penyimpanan', 'like', "%{$search}%");
+            $escaped = $this->escapeLike($search);
+            $bloodBagQuery->where(function ($q) use ($escaped) {
+                $q->where('kode_kantong', 'like', "%{$escaped}%")
+                    ->orWhere('lokasi_penyimpanan', 'like', "%{$escaped}%");
             });
         }
 
@@ -174,7 +180,8 @@ class BloodCareController extends Controller
         if ($isSuperAdmin) {
             $usersQuery = User::query()->with(['roles', 'fasilitasKesehatan'])->latest();
             if ($search = trim((string) $request->query('users_search', ''))) {
-                $usersQuery->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
+                $escaped = $this->escapeLike($search);
+                $usersQuery->where(fn ($q) => $q->where('name', 'like', "%{$escaped}%")->orWhere('email', 'like', "%{$escaped}%"));
             }
             $usersPage = $usersQuery->paginate($perPage, ['*'], 'users_page');
         }
@@ -183,9 +190,10 @@ class BloodCareController extends Controller
         if ($isSuperAdmin) {
             $logsQuery = LogAktivitas::query()->with('user')->latest('waktu');
             if ($search = trim((string) $request->query('logs_search', ''))) {
-                $logsQuery->where(function ($q) use ($search) {
-                    $q->where('aktivitas', 'like', "%{$search}%")
-                        ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"));
+                $escaped = $this->escapeLike($search);
+                $logsQuery->where(function ($q) use ($escaped) {
+                    $q->where('aktivitas', 'like', "%{$escaped}%")
+                        ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$escaped}%"));
                 });
             }
             $logsPage = $logsQuery->paginate($perPage, ['*'], 'logs_page');
@@ -195,6 +203,11 @@ class BloodCareController extends Controller
             ->where('user_id', $user->id)
             ->latest()
             ->paginate($perPage, ['*'], 'notifications_page');
+
+        $unreadNotificationsCount = Notifikasi::query()
+            ->where('user_id', $user->id)
+            ->where('status_baca', 'belum')
+            ->count();
 
         $donorHistoryPage = $user->pendonor
             ? $user->pendonor->donorDarah()->with('fasilitasKesehatan')->latest('tanggal_donor')->paginate($perPage, ['*'], 'donor_history_page')
@@ -231,9 +244,10 @@ class BloodCareController extends Controller
                 'kantong_tersedia' => $bloodBagSummaryQuery->clone()->where('status', 'tersedia')->count(),
                 'kantong_kedaluwarsa' => $bloodBagSummaryQuery->clone()->where('status', 'expired')->count(),
                 'donor_aktif' => Pendonor::query()->where('status_donor', 'tersedia')->count(),
-                'total_users' => User::query()->count(),
+                'unread_notifications' => $unreadNotificationsCount,
+                'total_users' => $isSuperAdmin ? User::query()->count() : null,
                 'total_facilities' => FasilitasKesehatan::query()->count(),
-                'total_donors' => Pendonor::query()->count(),
+                'total_donors' => $canManageDonors ? Pendonor::query()->count() : null,
             ],
             'stocks' => collect($stocksPage->items())->map(fn (StokDarah $stock) => $this->stockPayload($stock))->values(),
             'requests' => collect($requestsPage->items())->map(fn (PermintaanDarah $bloodRequest) => $this->requestPayload($bloodRequest))->values(),
@@ -317,9 +331,9 @@ class BloodCareController extends Controller
         $validated = $request->validate([
             'golongan' => ['nullable', Rule::in(['A', 'B', 'AB', 'O'])],
             'rhesus' => ['nullable', Rule::in(['+', '-'])],
-            'jumlah_kantong' => ['nullable', 'integer', 'min:1'],
-            'latitude' => ['nullable', 'numeric'],
-            'longitude' => ['nullable', 'numeric'],
+            'jumlah_kantong' => ['nullable', 'integer', 'min:1', 'max:500'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
 
         $minimumBags = (int) ($validated['jumlah_kantong'] ?? 1);
@@ -378,14 +392,18 @@ class BloodCareController extends Controller
             'status_donor' => ['nullable', Rule::in(['tersedia', 'tidak_tersedia', 'menunggu_verifikasi', 'sedang_donor', 'tidak_layak_sementara'])],
         ]);
 
+        $canQueryAllStatuses = $request->user()?->hasPermission('manage_donors') ?? false;
+        $statusFilter = $canQueryAllStatuses ? ($validated['status_donor'] ?? 'tersedia') : 'tersedia';
+        $location = isset($validated['lokasi']) ? trim($validated['lokasi']) : null;
+
         $donors = Pendonor::query()
             ->with(['user', 'golonganDarah'])
             ->when($validated['golongan'] ?? null, fn ($query, string $bloodType) => $query
                 ->whereHas('golonganDarah', fn ($typeQuery) => $typeQuery->where('golongan', $bloodType)))
             ->when($validated['rhesus'] ?? null, fn ($query, string $rhesus) => $query
                 ->whereHas('golonganDarah', fn ($typeQuery) => $typeQuery->where('rhesus', $rhesus)))
-            ->when($validated['lokasi'] ?? null, fn ($query, string $location) => $query->where('alamat', 'like', "%{$location}%"))
-            ->where('status_donor', $validated['status_donor'] ?? 'tersedia')
+            ->when($location, fn ($query, string $loc) => $query->where('alamat', 'like', '%'.$this->escapeLike($loc).'%'))
+            ->where('status_donor', $statusFilter)
             ->limit(25)
             ->get()
             ->map(fn (Pendonor $donor) => $this->publicDonorPayload($donor));
@@ -402,9 +420,9 @@ class BloodCareController extends Controller
             'ruang_perawatan' => ['nullable', 'string', 'max:100'],
             'diagnosa' => ['nullable', 'string', 'max:150'],
             'golongan_darah_id' => ['required', 'exists:golongan_darah,id'],
-            'jumlah_kantong' => ['required', 'integer', 'min:1'],
+            'jumlah_kantong' => ['required', 'integer', 'min:1', 'max:100'],
             'tingkat_urgensi' => ['required', Rule::in(['rendah', 'sedang', 'darurat'])],
-            'catatan' => ['nullable', 'string'],
+            'catatan' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $this->abortIfCannotUseFacility($request, (int) $validated['fasilitas_kesehatan_id']);
@@ -425,16 +443,16 @@ class BloodCareController extends Controller
         if ($validated['tingkat_urgensi'] === 'darurat') {
             $bloodType = GolonganDarah::query()->find($validated['golongan_darah_id']);
             $facility = FasilitasKesehatan::query()->find($validated['fasilitas_kesehatan_id']);
-            
+
             if ($bloodType && $facility) {
                 $city = $this->extractCity($facility->alamat);
-                
+
                 // Cari pendonor yang cocok
                 $donors = Pendonor::query()
                     ->with('user')
                     ->where('golongan_darah_id', $bloodType->id)
                     ->where('status_donor', 'tersedia')
-                    ->when($city && $city !== '-', fn ($query) => $query->where('alamat', 'like', "%{$city}%"))
+                    ->when($city && $city !== '-', fn ($query) => $query->where('alamat', 'like', '%'.$this->escapeLike($city).'%'))
                     ->get();
 
                 $autoNotifications = $donors->map(fn (Pendonor $donor) => [
@@ -474,9 +492,9 @@ class BloodCareController extends Controller
             'ruang_perawatan' => ['nullable', 'string', 'max:100'],
             'diagnosa' => ['nullable', 'string', 'max:150'],
             'golongan_darah_id' => ['required', 'exists:golongan_darah,id'],
-            'jumlah_kantong' => ['required', 'integer', 'min:1'],
+            'jumlah_kantong' => ['required', 'integer', 'min:1', 'max:100'],
             'tingkat_urgensi' => ['required', Rule::in(['rendah', 'sedang', 'darurat'])],
-            'catatan' => ['nullable', 'string'],
+            'catatan' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $this->abortIfCannotUseFacility($request, $permintaanDarah->fasilitas_kesehatan_id);
@@ -535,14 +553,21 @@ class BloodCareController extends Controller
 
     public function storeUser(Request $request): JsonResponse
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:6'],
-            'no_hp' => ['nullable', 'string', 'max:30'],
+            'email' => ['required', 'email', 'max:150', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:8', 'max:128'],
+            'no_hp' => ['nullable', 'string', 'max:30', 'regex:/^[0-9+\-\s()]+$/'],
             'role_id' => ['required', 'exists:roles,id'],
             'fasilitas_kesehatan_id' => ['nullable', 'exists:fasilitas_kesehatan,id'],
             'jabatan' => ['nullable', 'string', 'max:100'],
+        ], [
+            'password.min' => 'Kata sandi minimal harus terdiri dari 8 karakter.',
+            'no_hp.regex' => 'Format nomor handphone tidak valid.',
         ]);
 
         $role = Role::query()->findOrFail($validated['role_id']);
@@ -557,45 +582,56 @@ class BloodCareController extends Controller
 
         $this->abortIfInvalidUserFacility($role, $facility);
 
-        $user = User::query()->create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => Hash::make($validated['password']),
-            'role' => $this->legacyRoleForUserColumn($role->name),
-            'no_hp' => $validated['no_hp'] ?? null,
-        ]);
-        $user->forceFill(['email_verified_at' => now()])->save();
-
-        $user->roles()->attach($role->id);
-
-        if ($facility) {
-            $user->fasilitasKesehatan()->attach($facility->id, [
-                'jabatan' => $validated['jabatan'] ?? $role->label,
+        $user = DB::transaction(function () use ($request, $validated, $role, $facility) {
+            $user = User::query()->create([
+                'name' => trim($validated['name']),
+                'email' => $validated['email'],
+                'password' => Hash::make($validated['password']),
+                'role' => $this->legacyRoleForUserColumn($role->name),
+                'no_hp' => $validated['no_hp'] ?? null,
             ]);
-        }
+            $user->forceFill(['email_verified_at' => now()])->save();
 
-        LogAktivitas::query()->create([
-            'user_id' => $request->user()?->id,
-            'aktivitas' => "Membuat akun {$user->email}.",
-            'waktu' => now(),
-        ]);
+            $user->roles()->attach($role->id);
+
+            if ($facility) {
+                $user->fasilitasKesehatan()->attach($facility->id, [
+                    'jabatan' => $validated['jabatan'] ?? $role->label,
+                ]);
+            }
+
+            LogAktivitas::query()->create([
+                'user_id' => $request->user()?->id,
+                'aktivitas' => "Membuat akun {$user->email}.",
+                'waktu' => now(),
+            ]);
+
+            return $user->load(['roles', 'fasilitasKesehatan']);
+        });
 
         return response()->json([
             'message' => 'User berhasil dibuat.',
-            'data' => $user->load(['roles', 'fasilitasKesehatan']),
+            'data' => $this->userSummaryPayload($user),
         ], 201);
     }
 
     public function updateUser(Request $request, User $user): JsonResponse
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
-            'password' => ['nullable', 'string', 'min:6'],
-            'no_hp' => ['nullable', 'string', 'max:30'],
+            'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')->ignore($user->id)],
+            'password' => ['nullable', 'string', 'min:8', 'max:128'],
+            'no_hp' => ['nullable', 'string', 'max:30', 'regex:/^[0-9+\-\s()]+$/'],
             'role_id' => ['required', 'exists:roles,id'],
             'fasilitas_kesehatan_id' => ['nullable', 'exists:fasilitas_kesehatan,id'],
             'jabatan' => ['nullable', 'string', 'max:100'],
+        ], [
+            'password.min' => 'Kata sandi minimal harus terdiri dari 8 karakter.',
+            'no_hp.regex' => 'Format nomor handphone tidak valid.',
         ]);
 
         $role = Role::query()->findOrFail($validated['role_id']);
@@ -604,45 +640,70 @@ class BloodCareController extends Controller
             422,
             'Role tidak tersedia untuk akun ini.',
         );
+
+        abort_if(
+            $request->user()?->is($user) && $role->name !== 'super_admin',
+            422,
+            'Anda tidak dapat menurunkan role akun Super Admin yang sedang digunakan.',
+        );
+
+        if ($user->primaryRoleName() === 'super_admin' && $role->name !== 'super_admin') {
+            $superAdminCount = User::query()
+                ->whereHas('roles', fn ($q) => $q->where('name', 'super_admin'))
+                ->count();
+            abort_if($superAdminCount <= 1, 422, 'Sistem harus memiliki minimal satu akun Super Admin.');
+        }
+
         $facility = isset($validated['fasilitas_kesehatan_id'])
             ? FasilitasKesehatan::query()->findOrFail($validated['fasilitas_kesehatan_id'])
             : null;
 
         $this->abortIfInvalidUserFacility($role, $facility);
 
-        $payload = [
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'role' => $this->legacyRoleForUserColumn($role->name),
-            'no_hp' => $validated['no_hp'] ?? null,
-        ];
+        $updatedUser = DB::transaction(function () use ($request, $user, $validated, $role, $facility) {
+            $payload = [
+                'name' => trim($validated['name']),
+                'email' => $validated['email'],
+                'role' => $this->legacyRoleForUserColumn($role->name),
+                'no_hp' => $validated['no_hp'] ?? null,
+            ];
 
-        if ($validated['password'] ?? null) {
-            $payload['password'] = Hash::make($validated['password']);
-        }
+            $passwordChanged = ! empty($validated['password']);
+            if ($passwordChanged) {
+                $payload['password'] = Hash::make($validated['password']);
+            }
 
-        $user->update($payload);
-        $user->roles()->sync([$role->id]);
+            $user->update($payload);
 
-        if ($facility) {
-            $user->fasilitasKesehatan()->sync([
-                $facility->id => [
-                    'jabatan' => $validated['jabatan'] ?? $role->label,
-                ],
+            if ($passwordChanged) {
+                $user->forceFill(['remember_token' => Str::random(60)])->save();
+                $this->revokeUserDatabaseSessions($user->id, $request->user()?->is($user) ? $request->session()->getId() : null);
+            }
+
+            $user->roles()->sync([$role->id]);
+
+            if ($facility) {
+                $user->fasilitasKesehatan()->sync([
+                    $facility->id => [
+                        'jabatan' => $validated['jabatan'] ?? $role->label,
+                    ],
+                ]);
+            } else {
+                $user->fasilitasKesehatan()->detach();
+            }
+
+            LogAktivitas::query()->create([
+                'user_id' => $request->user()?->id,
+                'aktivitas' => "Memperbarui akun {$user->email}.",
+                'waktu' => now(),
             ]);
-        } else {
-            $user->fasilitasKesehatan()->detach();
-        }
 
-        LogAktivitas::query()->create([
-            'user_id' => $request->user()?->id,
-            'aktivitas' => "Memperbarui akun {$user->email}.",
-            'waktu' => now(),
-        ]);
+            return $user->refresh()->load(['roles', 'fasilitasKesehatan']);
+        });
 
         return response()->json([
             'message' => 'User berhasil diperbarui.',
-            'data' => $user->refresh()->load(['roles', 'fasilitasKesehatan']),
+            'data' => $this->userSummaryPayload($updatedUser),
         ]);
     }
 
@@ -650,16 +711,26 @@ class BloodCareController extends Controller
     {
         abort_if($request->user()?->is($user), 422, 'Akun yang sedang dipakai tidak bisa dihapus.');
 
-        $email = $user->email;
-        $user->roles()->detach();
-        $user->fasilitasKesehatan()->detach();
-        $user->delete();
+        if ($user->primaryRoleName() === 'super_admin') {
+            $superAdminCount = User::query()
+                ->whereHas('roles', fn ($q) => $q->where('name', 'super_admin'))
+                ->count();
+            abort_if($superAdminCount <= 1, 422, 'Sistem harus memiliki minimal satu akun Super Admin.');
+        }
 
-        LogAktivitas::query()->create([
-            'user_id' => $request->user()?->id,
-            'aktivitas' => "Menghapus akun {$email}.",
-            'waktu' => now(),
-        ]);
+        DB::transaction(function () use ($request, $user) {
+            $email = $user->email;
+            $this->revokeUserDatabaseSessions($user->id);
+            $user->roles()->detach();
+            $user->fasilitasKesehatan()->detach();
+            $user->delete();
+
+            LogAktivitas::query()->create([
+                'user_id' => $request->user()?->id,
+                'aktivitas' => "Menghapus akun {$email}.",
+                'waktu' => now(),
+            ]);
+        });
 
         return response()->json(['message' => 'User berhasil dihapus.']);
     }
@@ -669,9 +740,9 @@ class BloodCareController extends Controller
         $validated = $request->validate([
             'nama_faskes' => ['required', 'string', 'max:150'],
             'jenis_faskes' => ['required', Rule::in(['rumah_sakit', 'pmi', 'puskesmas', 'klinik'])],
-            'alamat' => ['required', 'string'],
-            'latitude' => ['nullable', 'numeric'],
-            'longitude' => ['nullable', 'numeric'],
+            'alamat' => ['required', 'string', 'max:500'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'no_telepon' => ['nullable', 'string', 'max:30'],
         ]);
 
@@ -694,9 +765,9 @@ class BloodCareController extends Controller
         $validated = $request->validate([
             'nama_faskes' => ['required', 'string', 'max:150'],
             'jenis_faskes' => ['required', Rule::in(['rumah_sakit', 'pmi', 'puskesmas', 'klinik'])],
-            'alamat' => ['required', 'string'],
-            'latitude' => ['nullable', 'numeric'],
-            'longitude' => ['nullable', 'numeric'],
+            'alamat' => ['required', 'string', 'max:500'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'no_telepon' => ['nullable', 'string', 'max:30'],
         ]);
 
@@ -921,7 +992,7 @@ class BloodCareController extends Controller
             'kode_kantong' => ['required', 'string', 'max:100', 'unique:kantong_darah,kode_kantong'],
             'fasilitas_kesehatan_id' => ['required', 'exists:fasilitas_kesehatan,id'],
             'golongan_darah_id' => ['required', 'exists:golongan_darah,id'],
-            'tanggal_donor' => ['required', 'date'],
+            'tanggal_donor' => ['required', 'date', 'before_or_equal:today'],
             'tanggal_kedaluwarsa' => ['required', 'date', 'after_or_equal:tanggal_donor'],
             'lokasi_penyimpanan' => ['nullable', 'string', 'max:150'],
             'status' => ['required', Rule::in(['tersedia', 'digunakan', 'expired'])],
@@ -957,7 +1028,7 @@ class BloodCareController extends Controller
             'kode_kantong' => ['required', 'string', 'max:100', Rule::unique('kantong_darah', 'kode_kantong')->ignore($kantongDarah->id)],
             'fasilitas_kesehatan_id' => ['required', 'exists:fasilitas_kesehatan,id'],
             'golongan_darah_id' => ['required', 'exists:golongan_darah,id'],
-            'tanggal_donor' => ['required', 'date'],
+            'tanggal_donor' => ['required', 'date', 'before_or_equal:today'],
             'tanggal_kedaluwarsa' => ['required', 'date', 'after_or_equal:tanggal_donor'],
             'lokasi_penyimpanan' => ['nullable', 'string', 'max:150'],
             'status' => ['required', Rule::in(['tersedia', 'digunakan', 'expired'])],
@@ -1021,82 +1092,108 @@ class BloodCareController extends Controller
 
     public function storeDonor(Request $request): JsonResponse
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+            'nik' => trim((string) $request->input('nik', '')),
+            'no_hp' => trim((string) $request->input('no_hp', '')),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:6'],
-            'no_hp' => ['required', 'string', 'max:30'],
-            'nik' => ['required', 'string', 'max:32', 'unique:pendonor,nik'],
-            'alamat' => ['required', 'string'],
-            'tanggal_lahir' => ['required', 'date'],
+            'email' => ['required', 'email', 'max:150', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:8', 'max:128'],
+            'no_hp' => ['required', 'string', 'min:8', 'max:30', 'regex:/^[0-9+\-\s()]+$/'],
+            'nik' => ['required', 'string', 'regex:/^\d{16}$/', 'unique:pendonor,nik'],
+            'alamat' => ['required', 'string', 'max:500'],
+            'tanggal_lahir' => ['required', 'date', 'before:today'],
             'jenis_kelamin' => ['required', Rule::in(['L', 'P'])],
             'golongan_darah_id' => ['required', 'exists:golongan_darah,id'],
-            'berat_badan' => ['required', 'numeric', 'min:30'],
-            'riwayat_penyakit' => ['nullable', 'string'],
+            'berat_badan' => ['required', 'numeric', 'min:30', 'max:300'],
+            'riwayat_penyakit' => ['nullable', 'string', 'max:1000'],
             'status_donor' => ['required', Rule::in(['tersedia', 'tidak_tersedia', 'menunggu_verifikasi', 'sedang_donor', 'tidak_layak_sementara'])],
+        ], [
+            'password.min' => 'Kata sandi minimal harus terdiri dari 8 karakter.',
+            'nik.regex' => 'NIK harus terdiri dari tepat 16 digit angka.',
+            'no_hp.regex' => 'Format nomor handphone tidak valid.',
+            'tanggal_lahir.before' => 'Tanggal lahir harus sebelum hari ini.',
         ]);
 
         $role = Role::query()->where('name', 'pendonor')->firstOrFail();
-        $user = User::query()->create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => Hash::make($validated['password']),
-            'role' => 'pendonor',
-            'no_hp' => $validated['no_hp'],
-        ]);
-        $user->forceFill(['email_verified_at' => now()])->save();
-        $user->roles()->attach($role->id);
 
-        $donor = Pendonor::query()->create([
-            'user_id' => $user->id,
-            'nik' => $validated['nik'],
-            'alamat' => $validated['alamat'],
-            'tanggal_lahir' => $validated['tanggal_lahir'],
-            'jenis_kelamin' => $validated['jenis_kelamin'],
-            'golongan_darah_id' => $validated['golongan_darah_id'],
-            'berat_badan' => $validated['berat_badan'],
-            'riwayat_penyakit' => $validated['riwayat_penyakit'] ?? null,
-            'status_donor' => $validated['status_donor'],
-        ]);
+        $donor = DB::transaction(function () use ($request, $validated, $role) {
+            $user = User::query()->create([
+                'name' => trim($validated['name']),
+                'email' => $validated['email'],
+                'password' => Hash::make($validated['password']),
+                'role' => 'pendonor',
+                'no_hp' => $validated['no_hp'],
+            ]);
+            $user->forceFill(['email_verified_at' => now()])->save();
+            $user->roles()->attach($role->id);
 
-        LogAktivitas::query()->create([
-            'user_id' => $request->user()?->id,
-            'aktivitas' => "Mendaftarkan pendonor {$user->email}.",
-            'waktu' => now(),
-        ]);
+            $donor = Pendonor::query()->create([
+                'user_id' => $user->id,
+                'nik' => $validated['nik'],
+                'alamat' => trim($validated['alamat']),
+                'tanggal_lahir' => $validated['tanggal_lahir'],
+                'jenis_kelamin' => $validated['jenis_kelamin'],
+                'golongan_darah_id' => $validated['golongan_darah_id'],
+                'berat_badan' => $validated['berat_badan'],
+                'riwayat_penyakit' => $validated['riwayat_penyakit'] ?? null,
+                'status_donor' => $validated['status_donor'],
+            ]);
+
+            LogAktivitas::query()->create([
+                'user_id' => $request->user()?->id,
+                'aktivitas' => "Mendaftarkan pendonor {$user->email}.",
+                'waktu' => now(),
+            ]);
+
+            return $donor->load(['user', 'golonganDarah']);
+        });
 
         return response()->json([
             'message' => 'Pendonor berhasil didaftarkan.',
-            'data' => $this->donorPayload($donor->load(['user', 'golonganDarah'])),
+            'data' => $this->donorPayload($donor),
         ], 201);
     }
 
     public function updateDonor(Request $request, Pendonor $pendonor): JsonResponse
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+            'nik' => trim((string) $request->input('nik', '')),
+            'no_hp' => trim((string) $request->input('no_hp', '')),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($pendonor->user_id)],
-            'no_hp' => ['required', 'string', 'max:30'],
-            'nik' => ['required', 'string', 'max:32', Rule::unique('pendonor', 'nik')->ignore($pendonor->id)],
-            'alamat' => ['required', 'string'],
-            'tanggal_lahir' => ['required', 'date'],
+            'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')->ignore($pendonor->user_id)],
+            'no_hp' => ['required', 'string', 'min:8', 'max:30', 'regex:/^[0-9+\-\s()]+$/'],
+            'nik' => ['required', 'string', 'regex:/^\d{16}$/', Rule::unique('pendonor', 'nik')->ignore($pendonor->id)],
+            'alamat' => ['required', 'string', 'max:500'],
+            'tanggal_lahir' => ['required', 'date', 'before:today'],
             'jenis_kelamin' => ['required', Rule::in(['L', 'P'])],
             'golongan_darah_id' => ['required', 'exists:golongan_darah,id'],
-            'berat_badan' => ['required', 'numeric', 'min:30'],
-            'riwayat_penyakit' => ['nullable', 'string'],
+            'berat_badan' => ['required', 'numeric', 'min:30', 'max:300'],
+            'riwayat_penyakit' => ['nullable', 'string', 'max:1000'],
             'status_donor' => ['required', Rule::in(['tersedia', 'tidak_tersedia', 'menunggu_verifikasi', 'sedang_donor', 'tidak_layak_sementara'])],
+        ], [
+            'nik.regex' => 'NIK harus terdiri dari tepat 16 digit angka.',
+            'no_hp.regex' => 'Format nomor handphone tidak valid.',
+            'tanggal_lahir.before' => 'Tanggal lahir harus sebelum hari ini.',
         ]);
 
         $donor = DB::transaction(function () use ($request, $pendonor, $validated) {
             $pendonor->user()->update([
-                'name' => $validated['name'],
+                'name' => trim($validated['name']),
                 'email' => $validated['email'],
                 'no_hp' => $validated['no_hp'],
             ]);
 
             $pendonor->update([
                 'nik' => $validated['nik'],
-                'alamat' => $validated['alamat'],
+                'alamat' => trim($validated['alamat']),
                 'tanggal_lahir' => $validated['tanggal_lahir'],
                 'jenis_kelamin' => $validated['jenis_kelamin'],
                 'golongan_darah_id' => $validated['golongan_darah_id'],
@@ -1142,37 +1239,60 @@ class BloodCareController extends Controller
         $user = $request->user();
         $donor = $user->pendonor;
 
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
-            'password' => ['nullable', 'string', 'min:6'],
-            'no_hp' => ['required', 'string', 'max:30'],
-            'nik' => ['required', 'string', 'max:32', Rule::unique('pendonor', 'nik')->ignore($donor?->id)],
-            'alamat' => ['required', 'string'],
-            'tanggal_lahir' => ['required', 'date'],
-            'jenis_kelamin' => ['required', Rule::in(['L', 'P'])],
-            'golongan_darah_id' => ['required', 'exists:golongan_darah,id'],
-            'berat_badan' => ['required', 'numeric', 'min:30'],
-            'riwayat_penyakit' => ['nullable', 'string'],
-            'status_donor' => ['required', Rule::in(['tersedia', 'tidak_tersedia', 'menunggu_verifikasi', 'sedang_donor', 'tidak_layak_sementara'])],
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+            'nik' => trim((string) $request->input('nik', '')),
+            'no_hp' => trim((string) $request->input('no_hp', '')),
         ]);
 
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')->ignore($user->id)],
+            'password' => ['nullable', 'string', 'min:8', 'max:128'],
+            'no_hp' => ['required', 'string', 'min:8', 'max:30', 'regex:/^[0-9+\-\s()]+$/'],
+            'nik' => ['required', 'string', 'regex:/^\d{16}$/', Rule::unique('pendonor', 'nik')->ignore($donor?->id)],
+            'alamat' => ['required', 'string', 'max:500'],
+            'tanggal_lahir' => ['required', 'date', 'before:today'],
+            'jenis_kelamin' => ['required', Rule::in(['L', 'P'])],
+            'golongan_darah_id' => ['required', 'exists:golongan_darah,id'],
+            'berat_badan' => ['required', 'numeric', 'min:30', 'max:300'],
+            'riwayat_penyakit' => ['nullable', 'string', 'max:1000'],
+            'status_donor' => ['required', Rule::in(['tersedia', 'tidak_tersedia', 'menunggu_verifikasi', 'sedang_donor', 'tidak_layak_sementara'])],
+        ], [
+            'password.min' => 'Kata sandi minimal harus terdiri dari 8 karakter.',
+            'nik.regex' => 'NIK harus terdiri dari tepat 16 digit angka.',
+            'no_hp.regex' => 'Format nomor handphone tidak valid.',
+            'tanggal_lahir.before' => 'Tanggal lahir harus sebelum hari ini.',
+        ]);
+
+        $emailChanged = strtolower($validated['email']) !== strtolower($user->email);
+        $passwordChanged = ! empty($validated['password']);
+
         $payload = [
-            'name' => $validated['name'],
+            'name' => trim($validated['name']),
             'email' => $validated['email'],
             'no_hp' => $validated['no_hp'],
         ];
 
-        if ($validated['password'] ?? null) {
+        if ($passwordChanged) {
             $payload['password'] = Hash::make($validated['password']);
         }
 
-        $savedDonor = DB::transaction(function () use ($user, $donor, $validated, $payload) {
+        $savedDonor = DB::transaction(function () use ($request, $user, $donor, $validated, $payload, $emailChanged, $passwordChanged) {
             $user->update($payload);
+
+            if ($emailChanged) {
+                $user->forceFill(['email_verified_at' => null])->save();
+            }
+
+            if ($passwordChanged) {
+                $user->forceFill(['remember_token' => Str::random(60)])->save();
+                $this->revokeUserDatabaseSessions($user->id, $request->session()->getId());
+            }
 
             $donorAttributes = [
                 'nik' => $validated['nik'],
-                'alamat' => $validated['alamat'],
+                'alamat' => trim($validated['alamat']),
                 'tanggal_lahir' => $validated['tanggal_lahir'],
                 'jenis_kelamin' => $validated['jenis_kelamin'],
                 'golongan_darah_id' => $validated['golongan_darah_id'],
@@ -1214,8 +1334,12 @@ class BloodCareController extends Controller
             'pesan' => ['nullable', 'string', 'max:500'],
         ]);
 
+        if (! empty($validated['fasilitas_kesehatan_id'])) {
+            $this->abortIfCannotUseFacility($request, (int) $validated['fasilitas_kesehatan_id']);
+        }
+
         $bloodType = GolonganDarah::query()->findOrFail($validated['golongan_darah_id']);
-        
+
         // Find facility
         $facilityId = $validated['fasilitas_kesehatan_id'] ?? $request->user()->fasilitasKesehatan->first()?->id;
         $facility = $facilityId ? FasilitasKesehatan::query()->find($facilityId) : null;
@@ -1227,15 +1351,16 @@ class BloodCareController extends Controller
             ->where('golongan_darah_id', $bloodType->id)
             ->where('status_donor', 'tersedia');
 
-        if (!empty($validated['lokasi'])) {
-            $donorsQuery->where('alamat', 'like', "%{$validated['lokasi']}%");
+        $location = isset($validated['lokasi']) ? trim($validated['lokasi']) : '';
+        if ($location !== '') {
+            $donorsQuery->where('alamat', 'like', '%'.$this->escapeLike($location).'%');
         }
 
         $donors = $donorsQuery->get();
 
         $notifications = $donors->map(fn (Pendonor $donor) => [
             'user_id' => $donor->user_id,
-            'judul' => 'Kebutuhan Darah Mendadak ' . $bloodType->label(),
+            'judul' => 'Kebutuhan Darah Mendadak '.$bloodType->label(),
             'pesan' => $validated['pesan'] ?? "Dibutuhkan segera donor darah golongan {$bloodType->label()} untuk kebutuhan darurat di {$facilityName}. Apakah Anda bersedia mendonor?",
             'status_baca' => 'belum',
             'created_at' => now(),
@@ -1253,6 +1378,12 @@ class BloodCareController extends Controller
             );
         }
 
+        LogAktivitas::query()->create([
+            'user_id' => $request->user()?->id,
+            'aktivitas' => "Mengirim siaran notifikasi donor {$bloodType->label()} ke {$notifications->count()} pendonor.",
+            'waktu' => now(),
+        ]);
+
         return response()->json([
             'message' => 'Notifikasi donor berhasil diproses dan dikirim.',
             'total_notifikasi' => $notifications->count(),
@@ -1264,8 +1395,8 @@ class BloodCareController extends Controller
         $validated = $request->validate([
             'pendonor_id' => ['required', 'exists:pendonor,id'],
             'fasilitas_kesehatan_id' => ['required', 'exists:fasilitas_kesehatan,id'],
-            'tanggal_donor' => ['required', 'date'],
-            'jumlah_kantong' => ['required', 'integer', 'min:1'],
+            'tanggal_donor' => ['required', 'date', 'before_or_equal:today'],
+            'jumlah_kantong' => ['required', 'integer', 'min:1', 'max:10'],
             'status' => ['required', Rule::in(['berhasil', 'gagal'])],
             'catatan' => ['nullable', 'string', 'max:500'],
         ]);
@@ -1334,16 +1465,25 @@ class BloodCareController extends Controller
     {
         $validated = $request->validate([
             'status' => ['required', Rule::in(['menunggu', 'diproses', 'diterima', 'ditolak', 'selesai'])],
-            'catatan' => ['nullable', 'string'],
+            'catatan' => ['nullable', 'string', 'max:1000'],
             'fulfillment_facility_id' => ['nullable', 'exists:fasilitas_kesehatan,id'],
             'kantong_darah_ids' => ['nullable', 'array'],
             'kantong_darah_ids.*' => ['integer', 'exists:kantong_darah,id'],
         ]);
 
         $bloodRequest = DB::transaction(function () use ($request, $permintaanDarah, $validated) {
-            $bloodRequest = $permintaanDarah->fresh(['fasilitasKesehatan', 'golonganDarah']);
+            $bloodRequest = PermintaanDarah::query()
+                ->with(['fasilitasKesehatan', 'golonganDarah'])
+                ->lockForUpdate()
+                ->findOrFail($permintaanDarah->id);
             $previousStatus = $bloodRequest->status;
             $usedBagCodes = [];
+
+            abort_if(
+                in_array($previousStatus, ['selesai', 'ditolak'], true) && $validated['status'] !== $previousStatus,
+                422,
+                'Permintaan yang sudah selesai atau ditolak tidak dapat diubah statusnya lagi.',
+            );
 
             if ($validated['status'] === 'selesai' && $previousStatus !== 'selesai') {
                 $sourceStock = $this->findFulfillmentStock(
@@ -1411,7 +1551,7 @@ class BloodCareController extends Controller
 
         return response()->json([
             'message' => 'Status permintaan darah berhasil diperbarui.',
-            'data' => $bloodRequest,
+            'data' => $this->requestPayload($bloodRequest),
         ]);
     }
 
@@ -1480,16 +1620,18 @@ class BloodCareController extends Controller
         $validated = $request->validate([
             'jenis_faskes' => ['nullable', Rule::in(['pmi', 'rumah_sakit', 'puskesmas', 'klinik'])],
             'search' => ['nullable', 'string', 'max:100'],
-            'latitude' => ['nullable', 'numeric'],
-            'longitude' => ['nullable', 'numeric'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
+
+        $search = isset($validated['search']) ? trim($validated['search']) : null;
 
         $facilities = FasilitasKesehatan::query()
             ->when($validated['jenis_faskes'] ?? null, fn ($query, string $type) => $query->where('jenis_faskes', $type))
-            ->when($validated['search'] ?? null, fn ($query, string $search) => $query
+            ->when($search, fn ($query, string $term) => $query
                 ->where(fn ($q) => $q
-                    ->where('nama_faskes', 'like', "%{$search}%")
-                    ->orWhere('alamat', 'like', "%{$search}%")))
+                    ->where('nama_faskes', 'like', '%'.$this->escapeLike($term).'%')
+                    ->orWhere('alamat', 'like', '%'.$this->escapeLike($term).'%')))
             ->orderBy('nama_faskes')
             ->get()
             ->map(function (FasilitasKesehatan $facility) use ($validated) {
@@ -1563,15 +1705,13 @@ class BloodCareController extends Controller
             'total_donor_aktif' => Pendonor::query()->where('status_donor', 'tersedia')->count(),
             'total_pendonor_terdaftar' => Pendonor::query()->count(),
             'donor_by_blood_type' => GolonganDarah::query()
+                ->withCount(['pendonor as active_donors_count' => fn ($query) => $query->where('status_donor', 'tersedia')])
                 ->orderByRaw("CASE golongan WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'AB' THEN 3 ELSE 4 END")
                 ->orderBy('rhesus', 'desc')
                 ->get()
                 ->map(fn (GolonganDarah $type) => [
                     'label' => $type->label(),
-                    'total' => Pendonor::query()
-                        ->where('golongan_darah_id', $type->id)
-                        ->where('status_donor', 'tersedia')
-                        ->count(),
+                    'total' => (int) $type->active_donors_count,
                 ]),
         ];
 
@@ -1985,6 +2125,41 @@ class BloodCareController extends Controller
         }
 
         abort_if($facility, 422, 'Role ini tidak memakai tautan fasilitas.');
+    }
+
+    private function userSummaryPayload(User $user): array
+    {
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'email_verified' => $user->hasVerifiedEmail(),
+            'no_hp' => $user->no_hp,
+            'role_ids' => $user->roles->pluck('id')->values(),
+            'primary_role' => $user->primaryRoleName(),
+            'roles' => $user->roles->pluck('label')->values(),
+            'fasilitas_ids' => $user->fasilitasKesehatan->pluck('id')->values(),
+            'fasilitas' => $user->fasilitasKesehatan->pluck('nama_faskes')->values(),
+            'jabatan' => $user->fasilitasKesehatan->first()?->pivot?->jabatan,
+        ];
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return addcslashes($value, '\\%_');
+    }
+
+    private function revokeUserDatabaseSessions(int $userId, ?string $exceptSessionId = null): void
+    {
+        if (config('session.driver') !== 'database') {
+            return;
+        }
+
+        $query = DB::table(config('session.table', 'sessions'))->where('user_id', $userId);
+        if ($exceptSessionId) {
+            $query->where('id', '!=', $exceptSessionId);
+        }
+        $query->delete();
     }
 
     private function distanceInKilometers(float $originLat, float $originLng, float $targetLat, float $targetLng): float
